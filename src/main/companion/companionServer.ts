@@ -246,7 +246,7 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     const { port } = deps.settings.getAll().companion
     const token = deps.tokens.issue()
     const [best] = pickLanAddresses()
-    return { url: `http://${best ?? 'localhost'}:${boundPort ?? port}/#t=${token}` }
+    return { url: `http://${process.env.COMPANION_HOST || best || 'localhost'}:${boundPort ?? port}/#t=${token}` }
   }
 
   function unpairAll(): void {

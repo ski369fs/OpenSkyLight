@@ -1,0 +1,16 @@
+services:
+  openskylight:
+    image: openskylight:local
+    container_name: openskylight
+    restart: unless-stopped
+    shm_size: '512mb'
+    ports:
+      - "6080:6080"
+      - "8420:8420"
+    environment:
+      TZ: Asia/Jerusalem
+      DISPLAY: ":99"
+      ELECTRON_DISABLE_SANDBOX: "1"
+      COMPANION_HOST: "${COMPANION_HOST}"
+    volumes:
+      - ${OPENSKYLIGHT_CONFIG_PATH}:/root/.config/openskylight
