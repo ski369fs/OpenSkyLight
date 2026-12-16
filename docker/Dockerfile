@@ -37,6 +37,11 @@ RUN npm run build
 
 RUN mkdir -p /root/.config/openskylight
 
+COPY docker/kiosk.css /usr/share/novnc/app/styles/kiosk.css
+
+RUN cp /usr/share/novnc/vnc.html /usr/share/novnc/kiosk.html \
+	&& sed -i 's|</head>|<link rel="stylesheet" href="app/styles/kiosk.css"></head>|' /usr/share/novnc/kiosk.html
+
 COPY docker/start.sh /start.sh
 
 RUN sed -i 's/\r$//' /start.sh && chmod +x /start.sh

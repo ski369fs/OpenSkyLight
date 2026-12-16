@@ -1,0 +1,13 @@
+/* OpenSkyLight touchscreen kiosk */
+
+#noVNC_control_bar_anchor,
+#noVNC_control_bar,
+#noVNC_control_bar_handle {
+display: none !important;
+}
+
+html,
+body,
+body * {
+cursor: none !important;
+}
