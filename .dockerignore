@@ -1,4 +1,5 @@
 .git
+DEPLOYMENT.local.md
 .github
 node_modules
 out

@@ -28,14 +28,44 @@ Separate build contexts and test storage are proposed safeguards. Actual isolati
 
 ## Local development
 
-Windows currently has Node.js 26.15.0 and npm 11.21.3 as reported by the developer. **Recommend a maintained Node.js 22.x patch release** for reproducibility with Docker, CI and release workflows. The root package has no engines pin. Locked Vite 6.4.3, electron-vite 3.1.0, Vitest 3.2.6 and better-sqlite3 12.10.0 support Node 22. The SQLite package also declares Node 26 support. This does not establish full application compatibility on 26.
+Verified Windows baseline on 2026-12-20 with NVM for Windows 1.2.2, active Node.js v22.24.0 (64-bit) and npm 10.9.9. Node.js 26.15.0 remains available through NVM. Check with `nvm list`, `node -v` and `npm -v` before installing. Prefer maintained Node 22.x releases to match Docker, CI and release workflows. The root package has no engines pin. Locked Vite 6.4.3, electron-vite 3.1.0, Vitest 3.2.6 and better-sqlite3 12.10.0 support Node 22. The SQLite package also declares Node 26 support. This does not establish full application compatibility on 26.
 
-For future approved development, use an isolated application profile. The normal Windows database is under `%APPDATA%/openskylight`. Keep native SQLite dependencies built for Electron using the project's postinstall process.
+### Persistent Windows development profile
+
+In VS Code, open the repository root and select **Terminal > Run Task > OpenSkyLight: Start Local Development**. The [Windows task](.vscode/tasks.json) creates or reuses `%LOCALAPPDATA%\OpenSkyLight-Family-Dev`. Close the existing development window before starting another session. For the equivalent manual launch, run these commands from the repository root in a dedicated PowerShell terminal.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$env:ELECTRON_RUN_AS_NODE = $null
+$env:OSL_USER_DATA = Join-Path $env:LOCALAPPDATA 'OpenSkyLight-Family-Dev'
+[System.IO.Directory]::CreateDirectory($env:OSL_USER_DATA) | Out-Null
+npm.cmd run dev:windowed
+```
+
+Electron reads `OSL_USER_DATA` before taking its instance lock and opens `openskylight.db` inside that directory. Keep the directory between sessions to retain synthetic data. Running npm directly without this variable can open the normal profile. An inherited `ELECTRON_RUN_AS_NODE=1` prevents GUI startup and makes `app.setPath` unavailable. Clear it only in the launch shell.
+
+Leave the companion disabled, keep Vite on loopback and never add live accounts or copy production data here. Profile isolation does not block network access. The companion starts disabled on a new profile and saved preferences persist. Check settings again if the profile has been used for other tests.
+
+### Manual Windows acceptance — passed
+
+The developer created a synthetic family member, a chore and a calendar event in the isolated profile. Selecting a text input opened the existing on-screen keyboard. After closing OpenSkyLight and reopening it through **OpenSkyLight: Start Local Development** in VS Code, all three records persisted. Repeat this check after runtime upgrades. Physical touchscreen behavior through noVNC still requires separate testing.
+
+### Installation and verification
+
+On Windows, npm downloads failed with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. With the verified Node 22 baseline, these process-local settings let npm use the Windows trusted certificate store. Use a fresh PowerShell terminal so existing Node options in other sessions are preserved. Keep TLS verification enabled.
+
+```powershell
+$env:NODE_USE_SYSTEM_CA = '1'
+$env:NODE_OPTIONS = '--use-system-ca'
+npm ci
+```
+
+Close the installation shell afterwards. The postinstall step rebuilds native SQLite for Electron. At revision `8b1bd1a`, type checking and the full build passed, and `npm test` passed all 181 tests in 22 files. The companion unit tests require loopback access to their own temporary server.
 
 | Command | Purpose |
 | --- | --- |
 | `npm ci` | Install locked dependencies for a clean setup |
-| `npm run dev` | Start windowed Electron development |
+| `npm run dev:windowed` | Start Electron after setting the isolated profile above |
 | `npm run dev:companion` | Start companion development against the isolated kiosk |
 | `npm run typecheck` | Check TypeScript |
 | `npm test` | Run unit tests |

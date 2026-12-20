@@ -2,6 +2,26 @@
 
 The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable in production. It introduced touchscreen kiosk support with a hidden toolbar and cursor. Update this baseline after verified releases. All milestones below are planned. Branch names are proposals.
 
+## family-v1.0.3 — Security and dependency maintenance
+
+Branch `maintenance/dependency-security`. Complete this maintenance release before keyboard work in family-v1.1.0. Dependency changes await separate approval.
+
+At `8b1bd1a`, the full npm audit reported 48 findings including five critical packages. The production dependency audit reported 15 findings including one critical package. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
+
+### Five-phase plan
+
+1. **Compatible patches.** Refresh both audits, trace affected dependency paths and compare upstream fixes. Prioritize cross-spawn and Vite patches within compatible ranges. Keep development servers on loopback. Review each lockfile change and rerun tests.
+2. **Electron upgrade.** Select a supported release, review breaking changes and verify electron-vite and embedded Node compatibility. Rebuild native SQLite and verify startup, preload isolation, IPC and profile persistence on Windows and in the approved test container.
+3. **Packaging and tests.** Review electron-builder upgrades to address tar. Upgrade Vitest and Tinypool together, check Electron-based test execution and verify packaging without publishing.
+4. **Runtime dependencies.** Review Drizzle, Zod, WebSocket and remaining runtime findings. Exercise migrations on isolated data, settings compatibility, request validation and calendar behavior using fixtures or isolated test accounts.
+5. **Deployment hardening.** Investigate Docker's `--no-sandbox` and `ELECTRON_DISABLE_SANDBOX` settings in isolation. Test whether sandboxing can be restored while preserving kiosk startup and noVNC. Review external URL handling and document any remaining exceptions and mitigations.
+
+### Release acceptance
+
+- Record before-and-after results from `npm audit` and `npm audit --omit=dev`. Resolve every critical finding or obtain explicit acceptance of documented exposure, mitigation and follow-up. Review outstanding high risks and the Docker sandbox decision.
+- Verify a supported Electron runtime, clean locked installation, type checks, build, the 181-test baseline and offline end-to-end tests. Repeat the [Windows acceptance checks](DEPLOYMENT.md) and verify existing records and settings survive upgrades.
+- Verify test isolation before any deployment. Pass approved container, physical touchscreen, kiosk and companion regressions. Confirm backup and rollback readiness and obtain release approval.
+
 ## family-v1.1.0 — On-screen keyboard
 
 Proposed branch `feature/onscreen-keyboard`

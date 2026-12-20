@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "OpenSkyLight: Start Local Development",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$ErrorActionPreference = 'Stop'; $env:ELECTRON_RUN_AS_NODE = $null; $env:OSL_USER_DATA = Join-Path $env:LOCALAPPDATA 'OpenSkyLight-Family-Dev'; [System.IO.Directory]::CreateDirectory($env:OSL_USER_DATA) | Out-Null; npm.cmd run dev:windowed; exit $LASTEXITCODE"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
