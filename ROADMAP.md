@@ -1,0 +1,79 @@
+# Family release roadmap
+
+The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable in production. It introduced touchscreen kiosk support with a hidden toolbar and cursor. Update this baseline after verified releases. All milestones below are planned. Branch names are proposals.
+
+## family-v1.1.0 — On-screen keyboard
+
+Proposed branch `feature/onscreen-keyboard`
+
+Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard. App.tsx mounts OskTray. OskInput opens it on focus without checking device type. English, shift and numbers already exist. The outside-click handler exempts inputs and the tray, which matters when adding textareas.
+
+### Diagnose before changing activation
+
+1. Compare the same OskInput and a plain field in local Electron and on the physical Pi through kiosk.html. Check which fields actually use OskInput.
+2. Compare touch, pointer, mouse, focus, blur and click events in the noVNC browser and Electron renderer. Record event types and selected elements without recording entered text. Determine whether touch arrives as mouse input and whether focus is missing, immediately lost or followed by dismissal. Translation alone should not block a focus handler.
+3. Check tray visibility, dialog stacking, scaling and scrolling. Enable the keyboard for eligible kitchen kiosk fields regardless of device detection. Make this preference configurable for other installations. Preserve dedicated PIN controls and native mobile keyboards.
+
+Accept when large English, Hebrew and numeric layouts open on eligible fields, switching preserves text and caret, mixed RTL/LTR editing works, and dialogs keep the active field visible. Verify physical typing, dismissal, PIN entry and phone input.
+
+## family-v1.2.0 — Weather enhancements
+
+Proposed branch `feature/weather-enhancements`
+
+Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, settings and existing icons. Keep Open-Meteo as the sole provider. No new dependency is needed. Verify Modi'in–Maccabim–Re'ut coordinates and Celsius in settings, including effects on sun-based themes.
+
+- Extract a compact view for the dashboard and Shabbat Mode that accepts weather data without initiating requests. Show current temperature, condition text and icon, today's high/low and tomorrow's forecast. Retain the five-day dialog.
+- Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
+- Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
+
+## family-v1.3.0 — Shabbat and Yom Tov Mode
+
+Proposed branch `feature/shabbat-mode` · Calculation method pending research
+
+### Calendar approval
+
+The printed Modi'in community calendar is authoritative. Compare **every relevant entry in the full printed year** against both Hebcal and Chabad before selecting a calculation method. Record local date, observance, printed and provider entry/end times, provider settings, differences and resolutions. Include DST, Israel holidays and consecutive days. Keep the comparison records private. Require approval before automatic activation.
+
+Support annual schedule imports with a preview, timezone and date checks, duplicate detection, coverage warnings and transactional replacement. Preserve the last valid schedule on failure. Keep manual overrides separate and give them precedence over imports and refreshes. Support configurable entry and exit adjustments. Never hardcode unverified candle-lighting or Havdalah offsets or apply adjustments twice.
+
+### Operation and acceptance
+
+- Persist schedules locally using Asia/Jerusalem and Israel observance rules. Warn in advance of coverage gaps and expiry. Offer manual activation and an administrative exit when verified times are unavailable. Never invent observance times.
+- Resolve consecutive holy days as one uninterrupted interval. Keep touch suppression active through internal boundaries even when the greeting or date changes.
+- Evaluate persisted intervals in Electron main at startup, resume and time changes. After power loss, restore active restrictions before exposing interactive controls, even offline. Test a full NAS and Pi restart during an active period.
+- Show a dimmed, static candle scene, Shabbat Shalom or appropriate holiday greeting, current time, date, weekly Torah portion where applicable, end time, current weather and tomorrow's forecast.
+- Default to weather cached before Shabbat. Refresh before entry, prevent background weather requests throughout the interval and show when cached data is unavailable or stale. Allow live updates by explicit configuration.
+- Make touch suppression configurable. Silence notifications, alarms and timers. Coordinate with kiosk sleep and screensaver behavior. Verify normal behavior returns only after final exit.
+- Simulate entry, exit, overrides, offline restart, DST and consecutive Shabbat/Yom Tov transitions before rollout.
+
+## family-v1.4.0 — Kitchen recipe mode
+
+Proposed branch `feature/recipe-mode`
+
+Accept URLs from the kiosk and authenticated companion. Prefer structured Recipe JSON-LD. Preview editable ingredients, ordered steps, servings and times. Support manual entry and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text and save locally for offline cooking.
+
+Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. Reject credentials, local, private, link-local, reserved and other non-public addresses for IPv4 and IPv6. Validate DNS results and ensure the connection uses an approved address. Disable automatic redirects or repeat validation at every hop with a strict limit. Bound time, download size and decompressed size. Never execute page scripts or render untrusted HTML.
+
+Verify blocked destinations and redirects, oversized responses, malformed metadata, manual fallback, companion submission, RTL readability and offline reopening.
+
+## family-v1.5.0 — Advanced recipes
+
+Proposed branch `feature/advanced-recipes`
+
+- Add searchable favorites and library browsing with resettable ingredient checkboxes per cooking session.
+- Scale parsed quantities for servings while preserving originals. Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
+- Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
+- Investigate iPhone Share Sheet support and Shortcuts. Document tested compatibility and retain URL paste as a fallback.
+
+## family-v1.6.0 — Chores and tasks for multiple family members
+
+Research only. Investigate assigning one chore or task to several people on the kiosk and companion.
+
+- Compare shared completion by any assignee with individual completion by each member. Define how partial progress and undo appear.
+- Determine how recurring occurrences reset progress and how reassignment affects history.
+- Compare shared and individual rewards. Prevent duplicate awards on retries and define how undo affects balances.
+- Evaluate additive, backward-compatible database changes. Verify existing single-person assignments, completion history and reward balances survive upgrades before selecting a design.
+
+## Release checks
+
+Every release follows the [deployment and regression checks](DEPLOYMENT.md).

@@ -3,6 +3,7 @@ out/
 dist/
 shots/
 *.local
+DEPLOYMENT.local.md
 .DS_Store
 Thumbs.db
 *.log
