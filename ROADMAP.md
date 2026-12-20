@@ -4,9 +4,14 @@ The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable i
 
 ## family-v1.0.3 — Security and dependency maintenance
 
-Branch `maintenance/dependency-security`. Complete this maintenance release before keyboard work in family-v1.1.0. Dependency changes await separate approval.
+Branch `maintenance/dependency-security`. Complete this maintenance release before keyboard work in family-v1.1.0. Phase 1 is complete on Windows. Phase 2A is a read-only assessment. Further dependency changes require approval.
 
-At `8b1bd1a`, the full npm audit reported 48 findings including five critical packages. The production dependency audit reported 15 findings including one critical package. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
+Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd4d`. Both audits reported zero low and informational findings. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
+
+| Audit | Critical | High | Moderate | Total |
+| --- | --- | --- | --- | --- |
+| Full | 5 → 3 | 24 → 14 | 19 → 17 | 48 → 34 |
+| Production dependencies | 1 → 0 | 5 → 2 | 9 → 8 | 15 → 10 |
 
 ### Five-phase plan
 
@@ -27,6 +32,10 @@ At `8b1bd1a`, the full npm audit reported 48 findings including five critical pa
 Proposed branch `feature/onscreen-keyboard`
 
 Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard. App.tsx mounts OskTray. OskInput opens it on focus without checking device type. English, shift and numbers already exist. The outside-click handler exempts inputs and the tray, which matters when adding textareas.
+
+### Desktop testing cursor
+
+Plan an opt-in visible cursor for desktop testing. Keep the physical kitchen touchscreen cursor hidden by default. Investigate both noVNC CSS in `docker/kiosk.css` and x11vnc cursor flags in `docker/start.sh`. Verify desktop visibility without duplicate pointers or changing the kitchen display or hidden toolbar.
 
 ### Diagnose before changing activation
 

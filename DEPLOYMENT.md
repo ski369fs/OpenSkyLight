@@ -12,7 +12,7 @@ Repository files describe the following build and runtime configuration. They do
 - [start.sh](docker/start.sh) launches Xvfb at 1920×1080 on display :99, Openbox, localhost-only x11vnc, websockify/noVNC and Electron in kiosk mode. Preserve the hidden cursor and toolbar.
 - [compose.example.yml](compose.example.yml) uses Asia/Jerusalem, internal ports 6080 and 8420 and a persistent mount at `/root/.config/openskylight`. The database is `openskylight.db` in this directory. Keep raw VNC unpublished and restrict dashboard and companion access to trusted networks. The VNC server runs without a password.
 
-## Reported environment and unverified configuration
+## Synology baseline verified by the family
 
 The family reports Synology Docker managed through Portainer and a Raspberry Pi 3 launching Chromium on boot. Verify live settings privately before deployment. Record the exact Pi startup command, kiosk URL parameters, scaling and reconnect behavior privately.
 
@@ -22,13 +22,19 @@ The family reports Synology Docker managed through Portainer and a Raspberry Pi 
 | Build context | `<PROD_SOURCE>` | `<TEST_SOURCE>` |
 | Persistent host directory | `<PROD_CONFIG>` | `<TEST_CONFIG>` |
 | Kiosk | `http://<HOST>:<PROD_VNC>/kiosk.html` | `http://<HOST>:<TEST_VNC>/kiosk.html` |
-| Companion | `http://<HOST>:<PROD_API>/` | `http://<HOST>:<TEST_API>/` |
+| Companion | `http://<HOST>:<PROD_API>/` | Unpublished |
 
-Separate build contexts and test storage are proposed safeguards. Actual isolation has not been verified.
+The separate Synology test repository is at `ea3cd4d`. The test container launched with the `family-v1.0.2` baseline image. The family verified distinct storage mounts and published ports, and both dashboards loaded. The test companion port remains unpublished. Recheck isolation before each deployment.
+
+Full Synology functional testing, restart persistence and physical touchscreen checks remain outstanding. The hidden cursor complicates desktop noVNC testing. These results cover the baseline image only.
+
+### Phase 1 verification for family-v1.0.3
+
+Windows passed a clean locked install, native SQLite query, type checks, all 181 unit tests across 22 files, the full build and all 12 offline end-to-end suites. The offline runner excludes weather and news. Linux Docker installation, native loading and runtime tests for this lockfile remain outstanding. Repeat the isolation checks before any approved Synology testing.
 
 ## Local development
 
-Verified Windows baseline on 2026-12-20 with NVM for Windows 1.2.2, active Node.js v22.24.0 (64-bit) and npm 10.9.9. Node.js 26.15.0 remains available through NVM. Check with `nvm list`, `node -v` and `npm -v` before installing. Prefer maintained Node 22.x releases to match Docker, CI and release workflows. The root package has no engines pin. Locked Vite 6.4.3, electron-vite 3.1.0, Vitest 3.2.6 and better-sqlite3 12.10.0 support Node 22. The SQLite package also declares Node 26 support. This does not establish full application compatibility on 26.
+Verified Windows baseline on 2026-12-20 with NVM for Windows 1.2.2, active Node.js v22.24.0 (64-bit) and npm 10.9.9. Node.js 26.15.0 remains available through NVM. Check with `nvm list`, `node -v` and `npm -v` before installing. Prefer maintained Node 22.x releases to match Docker, CI and release workflows. The root package has no engines pin. Locked Vite 6.4.6, electron-vite 3.1.0, Vitest 3.2.6 and better-sqlite3 12.10.0 support Node 22. The SQLite package also declares Node 26 support. This does not establish full application compatibility on 26.
 
 ### Persistent Windows development profile
 
