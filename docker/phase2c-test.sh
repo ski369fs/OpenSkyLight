@@ -20,6 +20,7 @@ check_image() {
 check_boot() {
 	local i
 	for i in {1..30}; do
+		[[ $(d inspect --format '{{.State.Running}}' "$1") == true ]] || break
 		if d exec -e ELECTRON_RUN_AS_NODE=1 "$1" "$binary" -e '
 			const fs = require("node:fs")
 			const assert = require("node:assert/strict")
@@ -34,6 +35,7 @@ check_boot() {
 		' 2>/dev/null; then return 0; fi
 		sleep 2
 	done
+	d inspect --format 'State={{.State.Status}} Exit={{.State.ExitCode}} Error={{.State.Error}}' "$1" >&2 || true
 	d logs --tail 50 "$1" >&2 || true
 	fail "Disposable startup check failed"
 }
@@ -64,11 +66,14 @@ d exec -e ELECTRON_RUN_AS_NODE=1 "$id" "$binary" -e '
 	console.log(Object.keys(require.cache).filter(p => p.endsWith(".node")))
 	db.close()
 '
-d restart "$id"
-check_boot "$id"
-d exec -e ELECTRON_RUN_AS_NODE=1 "$id" "$binary" -e '
-	const db = new (require("better-sqlite3"))("/tmp/restart.db", {readonly:true})
-	require("node:assert/strict").equal(db.prepare("SELECT n FROM probe").get().n, 42)
-	db.close()
-'
-echo 'Offline boot, SQLite and container restart passed'
+for attempt in 1 2 3; do
+	echo "Disposable restart $attempt/3"
+	d restart "$id"
+	check_boot "$id"
+	d exec -e ELECTRON_RUN_AS_NODE=1 "$id" "$binary" -e '
+		const db = new (require("better-sqlite3"))("/tmp/restart.db", {readonly:true})
+		require("node:assert/strict").equal(db.prepare("SELECT n FROM probe").get().n, 42)
+		db.close()
+	'
+done
+echo 'Offline boot, SQLite and three container restarts passed'

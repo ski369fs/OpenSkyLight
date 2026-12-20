@@ -77,7 +77,7 @@ The family confirmed that Portainer owns the test stack. Preserve its existing s
 1. In the separate test clone fetch the approved maintenance commit and verify the full SHA and clean working tree. No file transfers or overlays are needed.
 2. From the repository root run `bash docker/phase2c-test.sh build`. The [helper](docker/phase2c-test.sh) streams a Git archive of HEAD including the Docker configuration. It tags the image with the first 12 SHA characters and verifies the full `org.opencontainers.image.revision` label. Record the image ID as rebuilds can resolve different base images.
 3. Docker and all four Windows/Linux installation jobs in CI and release workflows install and check npm 11.21.3 before the locked install. The image build checks Electron 45.8.2 and loads better-sqlite3 13.2.0 under Electron. Startup invokes the installed executable directly with existing sandbox settings.
-4. Run `bash docker/phase2c-test.sh offline` at the same revision. The helper uses disposable containers with networking disabled, no published ports and no host mounts. It checks the installation, Electron process, fresh schema, SQLite quick check, kiosk page and a separate SQLite probe across restart. This does not verify the mounted profile or touchscreen.
+4. Run `bash docker/phase2c-test.sh offline` at the same revision. The helper uses disposable containers with networking disabled, no published ports and no host mounts. It checks installation and cold boot, then repeats Electron process, schema, SQLite quick check and kiosk page assertions after each of three restarts. Each restart must retain the original SQLite probe value in the disposable writable layer. This does not verify the mounted profile or touchscreen.
 5. After successful checks and approval, save the current stack definition and baseline image ID, confirm isolation and back up the stopped test profile. In the existing Portainer stack change only the image to the verified local tag with image pulling disabled. Verify records and settings after a manual restart. To roll back, restore the saved baseline image in that stack and repeat checks. Follow the backup guidance below for any data recovery.
 
 #### Synology installation failure and workaround
@@ -88,7 +88,13 @@ Node 22.23.5, npm 11.21.3, esbuild, FFmpeg and SQLite worked on the test host. A
 
 The Dockerfile scopes `OSL_DOCKER_SYSTEM_UNZIP=1` to `npm ci`. The Linux provisioner downloads the matching official GitHub release ZIP over HTTPS and checks SHA-256 against the locked Electron package's checksums.json before running system unzip. It checks the executable and version, moves optional type definitions and writes `path.txt` as `electron` without a newline, matching [Electron's installer](https://github.com/electron/electron/blob/v45.8.2/npm/install.js). Any failure stops the build. Existing npm script permissions, install validation and the Electron SQLite query remain in force.
 
-Rebuild from the fixed commit and repeat the disposable offline check before Portainer testing. Linux image construction, graphical startup, hosted workflow execution and Portainer acceptance are pending.
+#### Synology restart verification
+
+The family confirmed that `541c0d1` built successfully on Synology with Node 22.23.5. Offline startup passed with Electron 45.8.2 (ABI 150), the Linux prebuilt better-sqlite3 binding and SQLite 3.54.1. Database initialization, integrity, kiosk HTML and the initial probe write passed. The first restart failed before the persistence read because Xvfb reported display 99 already active.
+
+Docker stops the old container processes on restart but retains the writable layer. The dedicated kiosk has one X server and a private temporary directory. Only the application profile is mounted. [Startup](docker/start.sh) removes only `/tmp/.X99-lock` and `/tmp/.X11-unix/X99` before launching Xvfb. Never run this entrypoint twice in a live container or share the host X socket directory or temporary directory with it.
+
+Startup polls `xset q` with bounded probes and a 20-second readiness deadline. An unexpected Xvfb exit logs its status and fails startup or requests Electron shutdown after handoff. Rebuild and verify all three disposable restarts before testing the existing Portainer stack. Mounted data persistence, physical kiosk checks and hosted workflow execution remain pending.
 
 ## Local development
 
