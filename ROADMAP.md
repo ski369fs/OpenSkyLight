@@ -29,7 +29,7 @@ Windows automated verification passed in the maintenance workspace, including al
 
 Only packaging compatibility testing was brought forward from Phase 3. Builder and rebuild upgrades remain deferred. The workspace full audit reported 3 critical, 12 high and 17 moderate findings. Production dependencies reported 0 critical, 2 high and 8 moderate. Address tar, Tinypool and Vitest in Phase 3 and review Drizzle and Zod in Phase 4.
 
-- Phase 2C must verify the complete Electron executable and native bindings are present in the Linux image at build time. With internet access disabled, verify cold startup, SQLite access and restart persistence. Preserve the current sandbox configuration during initial compatibility tests.
+- Phase 2C preparation includes a [committed-source build and disposable offline check](docker/phase2c-test.sh) and npm 11.21.3 verification in Docker and GitHub Actions. Linux build, offline Electron and SQLite startup, Portainer test stack persistence and physical kiosk acceptance remain pending. Preserve the existing sandbox configuration and manual restart policy. Follow the [test procedure](DEPLOYMENT.md).
 - Phase 4 must investigate and plan migration to asynchronous safeStorage APIs before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
 - At each maintenance review and before release, check the [Electron schedule](https://releases.electronjs.org/schedule), record the deployed line's support expiry and plan upgrades in advance. The Electron 45 target has a tentative end date of 27 April 2027.
 

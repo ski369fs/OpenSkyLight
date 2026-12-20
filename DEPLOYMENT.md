@@ -70,6 +70,18 @@ The initial window applied zoom limits before navigation replaced its frame. App
 
 The developer reported successful manual acceptance of the upgraded Windows workspace before the zoom fix. Automated checks covered the fix separately. Linux Docker and physical touchscreen checks remain outstanding.
 
+### Phase 2C — committed Linux candidate
+
+The family confirmed that Portainer owns the test stack. Preserve its existing service key, restart policy `"no"`, Asia/Jerusalem timezone, 512 MiB shared memory, disabled Watchtower label and isolated writable configuration mount. Publish only the existing test dashboard mapping. Keep the companion unpublished. Use Portainer for all stack changes, restarts and rollback.
+
+1. In the separate test clone fetch the approved maintenance commit and verify the full SHA and clean working tree. No file transfers or overlays are needed.
+2. From the repository root run `bash docker/phase2c-test.sh build`. The [helper](docker/phase2c-test.sh) streams a Git archive of HEAD including the Docker configuration. It tags the image with the first 12 SHA characters and verifies the full `org.opencontainers.image.revision` label. Record the image ID as rebuilds can resolve different base images.
+3. Docker and all four Windows/Linux installation jobs in CI and release workflows install and check npm 11.21.3 before the locked install. The image build checks Electron 45.8.2 and loads better-sqlite3 13.2.0 under Electron. Startup invokes the installed executable directly with existing sandbox settings.
+4. Run `bash docker/phase2c-test.sh offline` at the same revision. The helper uses disposable containers with networking disabled, no published ports and no host mounts. It checks the installation, Electron process, fresh schema, SQLite quick check, kiosk page and a separate SQLite probe across restart. This does not verify the mounted profile or touchscreen.
+5. After successful checks and approval, save the current stack definition and baseline image ID, confirm isolation and back up the stopped test profile. In the existing Portainer stack change only the image to the verified local tag with image pulling disabled. Verify records and settings after a manual restart. To roll back, restore the saved baseline image in that stack and repeat checks. Follow the backup guidance below for any data recovery.
+
+Linux build, offline runtime, hosted workflow execution and Portainer acceptance are pending.
+
 ## Local development
 
 Use NVM for Windows 1.2.2 with Node.js 22.24.0 x64 and npm 11.21.3. Check `nvm current`, `node -v`, `Get-Command npm,npm.cmd` and `npm.cmd -v`. With Node 22 active and its global prefix verified, install the selected CLI with `npm.cmd install --global npm@11.21.3` if necessary. Verify again in a fresh terminal before installing the workspace. Node 26 is outside this baseline.

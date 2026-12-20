@@ -30,6 +30,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Install and verify npm 11.21.3
+        shell: bash
+        run: |
+          npm install --global npm@11.21.3 --no-audit --no-fund
+          test "$(npm --version)" = "11.21.3"
+
       - name: Tag must match package.json version
         shell: bash
         run: |
@@ -64,6 +70,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Install and verify npm 11.21.3
+        shell: bash
+        run: |
+          npm install --global npm@11.21.3 --no-audit --no-fund
+          test "$(npm --version)" = "11.21.3"
 
       - name: Install dependencies
         run: |

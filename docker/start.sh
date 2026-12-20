@@ -18,4 +18,4 @@ websockify --web=/usr/share/novnc/ 6080 localhost:5900 &
 
 cd /app
 
-exec ./node_modules/.bin/electron . --kiosk --no-sandbox
+exec ./node_modules/electron/dist/electron . --kiosk --no-sandbox

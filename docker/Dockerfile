@@ -3,6 +3,9 @@ FROM node:22-bookworm
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Asia/Jerusalem
 
+RUN npm install --global npm@11.21.3 --no-audit --no-fund \
+	&& test "$(npm --version)" = "11.21.3"
+
 RUN apt-get update && apt-get install -y \
 	git \
 	python3 \
@@ -29,10 +32,18 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-COPY package*.json ./
 COPY . .
 
-RUN npm ci
+# The root postinstall provisions Electron and validates SQLite, FFmpeg and esbuild.
+RUN npm ci --no-audit --no-fund \
+	&& test -x node_modules/electron/dist/electron \
+	&& ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron -e '\
+const assert = require("node:assert/strict"); \
+assert.equal(process.versions.electron, "45.8.2"); \
+assert.equal(require("better-sqlite3/package.json").version, "13.2.0"); \
+const db = new (require("better-sqlite3"))(":memory:"); \
+console.log(process.arch, process.versions.electron, db.prepare("SELECT sqlite_version()").get()); \
+db.close()'
 RUN npm run build
 
 RUN mkdir -p /root/.config/openskylight
@@ -50,5 +61,8 @@ ENV DISPLAY=:99
 ENV ELECTRON_DISABLE_SANDBOX=1
 
 EXPOSE 6080 8420
+
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision=$VCS_REF
 
 CMD ["/bin/bash", "/start.sh"]
