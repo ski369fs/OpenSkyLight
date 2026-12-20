@@ -24,8 +24,15 @@ export function createMainWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
-  // Pinch-zoom on a touchscreen must not scale the kiosk UI
-  win.webContents.setVisualZoomLevelLimits(1, 1)
+  // Navigation replaces the initial frame. Lock pinch zoom on each new document.
+  const contents = win.webContents
+  contents.on('dom-ready', async () => {
+    try {
+      await contents.setVisualZoomLevelLimits(1, 1)
+    } catch (error) {
+      if (!contents.isDestroyed()) console.error('[kiosk] Failed to lock pinch zoom', error)
+    }
+  })
   // Any external link goes to the system browser, never inside the kiosk
   win.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)

@@ -32,9 +32,47 @@ Full Synology functional testing, restart persistence and physical touchscreen c
 
 Windows passed a clean locked install, native SQLite query, type checks, all 181 unit tests across 22 files, the full build and all 12 offline end-to-end suites. The offline runner excludes weather and news. Linux Docker installation, native loading and runtime tests for this lockfile remain outstanding. Repeat the isolation checks before any approved Synology testing.
 
+### Phase 2B Windows trials at rollback point 8083e57
+
+At baseline `8083e57`, the closed synthetic profile was backed up and verified file by file. SQLite integrity passed at schema version 1. The baseline used Electron 34.5.8, embedded Node 20.19.1, Chromium 132.0.6834.210, ABI 132 and SQLite 3.53.1.
+
+In a separate local copy, node-abi 3.106.0 recognized ABI 150. Running `install-electron` before `electron-builder install-app-deps` provisioned Electron 45.8.2 with Node 24.24.0 and Chromium 156.0.8078.159. Clean installation then failed because node-gyp could not find a Visual Studio C++ installation for better-sqlite3 12.10.0. Source compatibility remains unknown. This failed combination was superseded by the SQLite 13 trial.
+
+The initial 12.10.0 trial passed 155 of 181 tests. The other 26 failed with missing SQLite bindings. A separate sandboxed fixture verified the built preload, isolated IPC and Windows safeStorage round trip including asynchronous reading of synchronously encrypted synthetic data.
+
+#### Trials and adopted Windows installation
+
+Phase 2B.2a verified better-sqlite3 13.2.0 with SQLite 3.54.1 under Node 22.24.0 and Electron 45.8.2. The same bundled Windows x64 Node-API binary worked in both. Drizzle 0.38.4, Electron-Vite 3.1.0 and Vitest 3.2.6 stayed unchanged.
+
+Phase 2B.2b reproduced two independent installation failures. In npm 10.9.9 the virtual lockfile entry lacks the published `gypfile: false`. Arborist detects binding.gyp and synthesizes a node-gyp install. See [npm issue 9837](https://github.com/npm/cli/issues/9837). Separately, Builder 25.1.8 invokes @electron/rebuild 3.6.1, which also detects binding.gyp. Changing npm alone cannot correct that step.
+
+Phase 2B.3 adopted the following configuration in the Windows maintenance workspace. Keep the clean trial available as a comparison.
+
+1. Use Node 22.24.0 and explicitly verify npm 11.21.3 before running `npm ci`. The packageManager field alone does not switch npm. Keep TLS and integrity verification enabled. Unconfigured npm 11 still attempts compilation. npm 12.2.3 rejected an existing locked Git dependency by default. Strict allow-list mode also reached that dependency's separate preparation project and rejected its core-js lifecycle script.
+2. The manifest declares `allowScripts` in package.json with `better-sqlite3: false` and approvals for esbuild@0.25.12, ffmpeg-static@5.3.0 and optional fsevents@2.3.3. Review versions on future changes. This uses ordinary npm 11 script handling with an explicit denial, without blanket script suppression.
+3. The root postinstall runs `install-electron` followed by [the installation checks](scripts/verify-install.mjs). Open and close an in-memory better-sqlite3 database, check the FFmpeg and Electron executable paths and run an esbuild transform. Provision Electron at install time. Never depend on a startup download.
+4. Builder uses `npmRebuild: false` and retains both existing ASAR unpack patterns. This skips all Builder rebuilds. SQLite was the only detected binding.gyp in this installation. Reassess whenever native dependencies change. Build on the intended OS and architecture and verify the packaged binary before distribution.
+5. Run the local checks below. For unsigned local Windows artifacts only, use `electron-builder --win --x64 --publish never --config.win.signAndEditExecutable=false` through the local binary. The default resource-editing step failed to extract signing tool symlinks without Windows privileges. This test does not cover signing or the installer workflow.
+
+The fresh install preserved the lockfile and all 32 Linux-specific entries. Dependency validation, type checking, all 181 unit tests, the full build and all 12 offline suites passed. Fresh and copied synthetic databases passed schema version 1, all 16 tables, row preservation, foreign key, WAL, rollback, checkpoint, reopen and integrity checks. No compiler was installed.
+
+Builder generated unsigned NSIS and portable artifacts. A standalone copy of win-unpacked loaded the hash-matched win32-x64.node, saved an event and reopened it on a second launch. The test used blocked Chromium resolution and proxy settings plus renderer offline mode. The host network remained connected. Linux loading, Synology checks and physical touchscreen testing are outstanding.
+
+The candidate audits counted 32 full findings (3 critical, 12 high, 17 moderate) and 10 production findings (0 critical, 2 high, 8 moderate). No Builder or rebuild version upgrade was adopted. Phase 3 remediation remains pending.
+
+Before Phase 2C acceptance, confirm the image contains the executable and matching native bindings without a first-run download. Test offline cold start and restart persistence with the existing sandbox settings. Recheck the [support schedule](https://releases.electronjs.org/schedule) before selecting a release build.
+
+### Phase 2B.3 — Windows workspace verification
+
+Automated checks passed with npm 11.21.3. The fresh install matched the tested lockfile byte for byte, including the 32 Linux-specific entries. The dependency tree, SQLite 3.54.1 on Node and Electron, FFmpeg, esbuild, disposable database checks, type checks, 181 unit tests, full build and 12 offline suites passed. Both audits matched the trial. Windows packaging results above apply to the separate trial.
+
+The initial window applied zoom limits before navigation replaced its frame. Applying `setVisualZoomLevelLimits(1, 1)` on each top-level `dom-ready` removed the rejected promise in a repeat development startup. The smoke test checks that simulated pinch gestures leave the scale at 1 before and after reload, then navigates to Week and creates and reopens an event.
+
+The developer reported successful manual acceptance of the upgraded Windows workspace before the zoom fix. Automated checks covered the fix separately. Linux Docker and physical touchscreen checks remain outstanding.
+
 ## Local development
 
-Verified Windows baseline on 2026-12-20 with NVM for Windows 1.2.2, active Node.js v22.24.0 (64-bit) and npm 10.9.9. Node.js 26.15.0 remains available through NVM. Check with `nvm list`, `node -v` and `npm -v` before installing. Prefer maintained Node 22.x releases to match Docker, CI and release workflows. The root package has no engines pin. Locked Vite 6.4.6, electron-vite 3.1.0, Vitest 3.2.6 and better-sqlite3 12.10.0 support Node 22. The SQLite package also declares Node 26 support. This does not establish full application compatibility on 26.
+Use NVM for Windows 1.2.2 with Node.js 22.24.0 x64 and npm 11.21.3. Check `nvm current`, `node -v`, `Get-Command npm,npm.cmd` and `npm.cmd -v`. With Node 22 active and its global prefix verified, install the selected CLI with `npm.cmd install --global npm@11.21.3` if necessary. Verify again in a fresh terminal before installing the workspace. Node 26 is outside this baseline.
 
 ### Persistent Windows development profile
 
@@ -52,7 +90,21 @@ Electron reads `OSL_USER_DATA` before taking its instance lock and opens `opensk
 
 Leave the companion disabled, keep Vite on loopback and never add live accounts or copy production data here. Profile isolation does not block network access. The companion starts disabled on a new profile and saved preferences persist. Check settings again if the profile has been used for other tests.
 
-### Manual Windows acceptance — passed
+### Windows rollback to Phase 1
+
+Close the dashboard and stop its task. Back up the closed synthetic profile, including any SQLite sidecar files, before reverting. Keep the original verified backup separate. Preserve pending work by opening a clean detached worktree instead of resetting the maintenance branch.
+
+```powershell
+git worktree add --detach ../OpenSkyLight-Phase1 8083e57
+Set-Location ../OpenSkyLight-Phase1
+nvm current
+node -v
+npm.cmd prefix -g
+```
+
+Confirm the active prefix belongs to Node 22.24.0. In a dedicated PowerShell terminal with the trusted certificate settings below, run `npm.cmd install --global npm@10.9.9`. Reopen the terminal, verify `npm.cmd -v`, then run `npm ci`, `npm test` and `npm run build` in the Phase 1 worktree. This npm change affects other projects using that NVM version. Verify Electron 34.5.8 and ABI 132. Set `OSL_USER_DATA` to a disposable copy of the closed pre-upgrade profile before starting the old version. Do not point the old app at the upgraded profile or overwrite newer records. Return to npm 11.21.3 before reinstalling the maintenance checkout.
+
+### Manual Windows acceptance — Phase 1 and Phase 2B.3 passed
 
 The developer created a synthetic family member, a chore and a calendar event in the isolated profile. Selecting a text input opened the existing on-screen keyboard. After closing OpenSkyLight and reopening it through **OpenSkyLight: Start Local Development** in VS Code, all three records persisted. Repeat this check after runtime upgrades. Physical touchscreen behavior through noVNC still requires separate testing.
 
@@ -66,7 +118,7 @@ $env:NODE_OPTIONS = '--use-system-ca'
 npm ci
 ```
 
-Close the installation shell afterwards. The postinstall step rebuilds native SQLite for Electron. At revision `8b1bd1a`, type checking and the full build passed, and `npm test` passed all 181 tests in 22 files. The companion unit tests require loopback access to their own temporary server.
+Close the installation shell afterwards. Keep lifecycle scripts enabled. The bundled SQLite Node-API binary must load without compilation. At revision `8b1bd1a`, type checking and the full build passed, and `npm test` passed all 181 tests in 22 files. The companion unit tests require loopback access to their own temporary server.
 
 | Command | Purpose |
 | --- | --- |

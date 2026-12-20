@@ -42,4 +42,5 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   runAfterFinish: true
-npmRebuild: true
+# Reassess prebuilt binary coverage whenever native dependencies change.
+npmRebuild: false

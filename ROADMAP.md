@@ -4,7 +4,7 @@ The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable i
 
 ## family-v1.0.3 — Security and dependency maintenance
 
-Branch `maintenance/dependency-security`. Complete this maintenance release before keyboard work in family-v1.1.0. Phase 1 is complete on Windows. Phase 2A is a read-only assessment. Further dependency changes require approval.
+Branch `maintenance/dependency-security`. Phase 2B is complete on Windows, including developer acceptance. Linux Docker and physical kiosk verification remain open before release.
 
 Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd4d`. Both audits reported zero low and informational findings. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
 
@@ -20,6 +20,18 @@ Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd
 3. **Packaging and tests.** Review electron-builder upgrades to address tar. Upgrade Vitest and Tinypool together, check Electron-based test execution and verify packaging without publishing.
 4. **Runtime dependencies.** Review Drizzle, Zod, WebSocket and remaining runtime findings. Exercise migrations on isolated data, settings compatibility, request validation and calendar behavior using fixtures or isolated test accounts.
 5. **Deployment hardening.** Investigate Docker's `--no-sandbox` and `ELECTRON_DISABLE_SANDBOX` settings in isolation. Test whether sandboxing can be restored while preserving kiosk startup and noVNC. Review external URL handling and document any remaining exceptions and mitigations.
+
+### Follow-up requirements
+
+Phase 2B.2a and 2B.2b passed isolated Windows runtime and unsigned packaging checks. Phase 2B.3 uses Node 22.24.0, npm 11.21.3, Electron 45.8.2, node-abi 3.106.0 and better-sqlite3 13.2.0 with Drizzle 0.38.4. npm denies the SQLite installation script and Electron Builder 25.1.8 skips native rebuilds. Reassess this setting for every native dependency change. See [installation and rollback](DEPLOYMENT.md).
+
+Windows automated verification passed in the maintenance workspace, including all 181 unit tests and 12 offline suites. The developer confirmed manual acceptance. Pinch limits now apply on each top-level document load. Verify physical touchscreen zoom behavior before kiosk acceptance.
+
+Only packaging compatibility testing was brought forward from Phase 3. Builder and rebuild upgrades remain deferred. The workspace full audit reported 3 critical, 12 high and 17 moderate findings. Production dependencies reported 0 critical, 2 high and 8 moderate. Address tar, Tinypool and Vitest in Phase 3 and review Drizzle and Zod in Phase 4.
+
+- Phase 2C must verify the complete Electron executable and native bindings are present in the Linux image at build time. With internet access disabled, verify cold startup, SQLite access and restart persistence. Preserve the current sandbox configuration during initial compatibility tests.
+- Phase 4 must investigate and plan migration to asynchronous safeStorage APIs before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
+- At each maintenance review and before release, check the [Electron schedule](https://releases.electronjs.org/schedule), record the deployed line's support expiry and plan upgrades in advance. The Electron 45 target has a tentative end date of 27 April 2027.
 
 ### Release acceptance
 

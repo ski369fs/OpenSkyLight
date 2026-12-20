@@ -1,6 +1,7 @@
 // End-to-end smoke test: launch the built app with an isolated data dir,
 // create an event through the real UI, and verify it appears in the week grid.
 import { _electron as electron } from 'playwright-core'
+import assert from 'node:assert/strict'
 import { waitForBoot } from './e2e-lib.mjs'
 import { createRequire } from 'node:module'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
@@ -19,8 +20,23 @@ const app = await electron.launch({
 })
 
 try {
+  let stderr = ''
+  app.process().stderr.on('data', (chunk) => { stderr += chunk })
   const page = await app.firstWindow()
   await waitForBoot(page)
+  const cdp = await page.context().newCDPSession(page)
+  async function checkPinchZoom() {
+    await cdp.send('Input.synthesizePinchGesture', {
+      x: 320, y: 240, scaleFactor: 1.5, gestureSourceType: 'touch'
+    })
+    assert.equal(await page.evaluate(() => window.visualViewport.scale), 1)
+    assert.doesNotMatch(stderr, /Render frame was disposed|Failed to lock pinch zoom/)
+  }
+  await checkPinchZoom()
+  await page.reload()
+  await waitForBoot(page)
+  await checkPinchZoom()
+  await cdp.detach()
   // the app boots to Home; event creation lives on the calendar views
   await page.getByRole('button', { name: 'Week', exact: true }).click()
 
