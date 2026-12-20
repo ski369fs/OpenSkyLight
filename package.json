@@ -19,7 +19,7 @@
     "e2e": "node scripts/e2e-all.mjs",
     "e2e:offline": "node scripts/e2e-all.mjs --offline",
     "e2e:packaged": "node scripts/e2e-packaged.mjs",
-    "postinstall": "install-electron && node scripts/verify-install.mjs",
+    "postinstall": "node scripts/install-electron.mjs && node scripts/verify-install.mjs",
     "dist": "npm run build && electron-builder",
     "release": "npm run build && electron-builder --publish always"
   },

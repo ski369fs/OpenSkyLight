@@ -50,7 +50,7 @@ Phase 2B.3 adopted the following configuration in the Windows maintenance worksp
 
 1. Use Node 22.24.0 and explicitly verify npm 11.21.3 before running `npm ci`. The packageManager field alone does not switch npm. Keep TLS and integrity verification enabled. Unconfigured npm 11 still attempts compilation. npm 12.2.3 rejected an existing locked Git dependency by default. Strict allow-list mode also reached that dependency's separate preparation project and rejected its core-js lifecycle script.
 2. The manifest declares `allowScripts` in package.json with `better-sqlite3: false` and approvals for esbuild@0.25.12, ffmpeg-static@5.3.0 and optional fsevents@2.3.3. Review versions on future changes. This uses ordinary npm 11 script handling with an explicit denial, without blanket script suppression.
-3. The root postinstall runs `install-electron` followed by [the installation checks](scripts/verify-install.mjs). Open and close an in-memory better-sqlite3 database, check the FFmpeg and Electron executable paths and run an esbuild transform. Provision Electron at install time. Never depend on a startup download.
+3. The root postinstall runs [the provisioner](scripts/install-electron.mjs) followed by [the installation checks](scripts/verify-install.mjs). Windows uses Electron's official `install-electron` entry point. Open and close an in-memory better-sqlite3 database, check the FFmpeg and Electron executable paths and run an esbuild transform. Provision Electron at install time. Never depend on a startup download.
 4. Builder uses `npmRebuild: false` and retains both existing ASAR unpack patterns. This skips all Builder rebuilds. SQLite was the only detected binding.gyp in this installation. Reassess whenever native dependencies change. Build on the intended OS and architecture and verify the packaged binary before distribution.
 5. Run the local checks below. For unsigned local Windows artifacts only, use `electron-builder --win --x64 --publish never --config.win.signAndEditExecutable=false` through the local binary. The default resource-editing step failed to extract signing tool symlinks without Windows privileges. This test does not cover signing or the installer workflow.
 
@@ -80,7 +80,15 @@ The family confirmed that Portainer owns the test stack. Preserve its existing s
 4. Run `bash docker/phase2c-test.sh offline` at the same revision. The helper uses disposable containers with networking disabled, no published ports and no host mounts. It checks the installation, Electron process, fresh schema, SQLite quick check, kiosk page and a separate SQLite probe across restart. This does not verify the mounted profile or touchscreen.
 5. After successful checks and approval, save the current stack definition and baseline image ID, confirm isolation and back up the stopped test profile. In the existing Portainer stack change only the image to the verified local tag with image pulling disabled. Verify records and settings after a manual restart. To roll back, restore the saved baseline image in that stack and repeat checks. Follow the backup guidance below for any data recovery.
 
-Linux build, offline runtime, hosted workflow execution and Portainer acceptance are pending.
+#### Synology installation failure and workaround
+
+The family reported that candidate `f9e5bb0` failed during root postinstall with SIGILL (132) on Linux x64 without AVX. Kernel logs identified libuv worker threads. Electron's distribution and path marker were missing. The native extractor `@electron-internal/extract-zip` 1.0.11 is suspected. The faulting instruction and library remain unconfirmed.
+
+Node 22.23.5, npm 11.21.3, esbuild, FFmpeg and SQLite worked on the test host. After manual extraction with system unzip, Electron 45.8.2 ran in Node mode (Node 24.24.0, ABI 150, Node-API 10) and better-sqlite3 13.2.0 queried SQLite 3.54.1. This establishes Node-mode compatibility only.
+
+The Dockerfile scopes `OSL_DOCKER_SYSTEM_UNZIP=1` to `npm ci`. The Linux provisioner downloads the matching official GitHub release ZIP over HTTPS and checks SHA-256 against the locked Electron package's checksums.json before running system unzip. It checks the executable and version, moves optional type definitions and writes `path.txt` as `electron` without a newline, matching [Electron's installer](https://github.com/electron/electron/blob/v45.8.2/npm/install.js). Any failure stops the build. Existing npm script permissions, install validation and the Electron SQLite query remain in force.
+
+Rebuild from the fixed commit and repeat the disposable offline check before Portainer testing. Linux image construction, graphical startup, hosted workflow execution and Portainer acceptance are pending.
 
 ## Local development
 

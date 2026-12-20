@@ -8,6 +8,8 @@ RUN npm install --global npm@11.21.3 --no-audit --no-fund \
 
 RUN apt-get update && apt-get install -y \
 	git \
+	curl \
+	unzip \
 	python3 \
 	make \
 	g++ \
@@ -35,11 +37,11 @@ WORKDIR /app
 COPY . .
 
 # The root postinstall provisions Electron and validates SQLite, FFmpeg and esbuild.
-RUN npm ci --no-audit --no-fund \
+RUN OSL_DOCKER_SYSTEM_UNZIP=1 npm ci --no-audit --no-fund \
 	&& test -x node_modules/electron/dist/electron \
 	&& ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron -e '\
 const assert = require("node:assert/strict"); \
-assert.equal(process.versions.electron, "45.8.2"); \
+assert.equal(process.versions.electron, require("electron/package.json").version); \
 assert.equal(require("better-sqlite3/package.json").version, "13.2.0"); \
 const db = new (require("better-sqlite3"))(":memory:"); \
 console.log(process.arch, process.versions.electron, db.prepare("SELECT sqlite_version()").get()); \
