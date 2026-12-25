@@ -1,9 +1,10 @@
 # Family changelog
 
-## family-v1.0.3 — release candidate
+## family-v1.0.3 — 2026-12-25
 
-Pending final acceptance. The previous production baseline is family-v1.0.2.
+Deployed from `dd684fe553c42217165b69056d8d5dc701e5de65` using the tested image without rebuilding. Desktop, Raspberry Pi touchscreen and production functional acceptance passed. The [deployment record](DEPLOYMENT.md) lists the image ID, rollback reference and open checks.
 
+- Known issue: Linux CI reproduced a disposed-frame warning during dashboard recovery twice after Stage A passed. The pinch-zoom smoke assertion failed. A correction is planned for `family-v1.0.4`.
 - Updated Electron to 45.8.2 and better-sqlite3 to 13.2.0. Preserved SQLite schema version 1, settings and the existing credential format.
 - Updated testing, packaging, ORM, validation and XML dependencies. Malformed companion requests now receive controlled error responses.
 - Restricted kiosk navigation, popup creation and IPC access. Limited system-browser launch to the Google authorization endpoint. Restricted screensaver requests to regular photo files and tightened BirdNET image handling.

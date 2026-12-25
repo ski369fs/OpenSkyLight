@@ -4,6 +4,37 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Production record — family-v1.0.3
+
+The family reported deployment on 25 December 2026 using the exact tested image without rebuilding. The following identifiers describe the deployed artifact independently of subsequent documentation or integration commits.
+
+| Item | Recorded value |
+| --- | --- |
+| Source commit | `dd684fe553c42217165b69056d8d5dc701e5de65` |
+| Production image | `openskylight:family-v1.0.3` |
+| Image ID | `sha256:db6367298014050d17913ab689eab8d7cbbbc6c001ede7319080ea5bbbb5355e` |
+| Retained rollback image | `openskylight:rollback-v1.0.2` |
+
+- The Synology build, three consecutive disposable restarts, desktop and physical Raspberry Pi acceptance passed. Production startup and functional verification passed.
+- Production configuration was backed up before deployment and file comparison passed. With the new runtime, the production database passed integrity checks with zero foreign key violations and all 16 expected tables present. A full backup restoration and rollback rehearsal was not reported.
+- **Outstanding:** trusted-network isolation, simultaneous NAS/Pi power-loss recovery and a full backup restoration and rollback rehearsal. Functional acceptance does not establish isolation. Verify the access restrictions below promptly. Root execution, disabled sandboxing and the remaining dependency risks are provisionally accepted subject to that verification.
+
+### Hosted verification
+
+[Stage A](https://github.com/ski369fs/OpenSkyLight/actions/runs/51784384518) pinned both checkouts to the deployed SHA. Windows and Linux each passed 191 unit tests, packaging smoke tests and 12 offline suites. The temporary workflow branch stayed separate.
+
+On the same source, [main Windows](https://github.com/ski369fs/OpenSkyLight/actions/runs/51784964102/job/160092890330) passed with seven moderate informational production audit findings. [Linux](https://github.com/ski369fs/OpenSkyLight/actions/runs/51784964102/job/160092890537) and its [rerun](https://github.com/ski369fs/OpenSkyLight/actions/runs/51784964102/job/160095587324) passed 191 unit tests and packaging smoke checks but only 11/12 offline suites. Both jobs appeared green because offline failures were non-blocking.
+
+The smoke test saw scale 1 after recovery, then failed on a disposed-frame zoom warning before reload. Isolated Windows tracing across 70 recoveries showed zoom calls on both the transient blank page and the dashboard. All 16 recovery/reload checks stayed at scale 1, even a separate wider-limit control stayed at 1. Scale alone cannot prove completion. A superseded frame is likely but Linux logs did not identify the document. Closeout was approved with this finding open for family-v1.0.4.
+
+### Git closeout procedure
+
+[Family PR #1](https://github.com/ski369fs/OpenSkyLight/pull/1) closed after fast-forward integration. Both development and main reached the deployed revision. The remote annotated family-v1.0.3 tag was verified to peel to that exact commit.
+
+After approval, preserve the deployed commit through maintenance → development → main. Keep the closeout text in a separate documentation commit. The annotated family tag must target the full source SHA above. Verify the peeled tag target and the image revision against that SHA. Never retarget the tag to a later documentation or merge commit.
+
+Use a pull request in the family repository for [CI](.github/workflows/ci.yml). Inspect the evaluated revision, both platform jobs, the non-blocking Linux offline suite and informational production audit. A push to main also runs CI. The [publishing workflow](.github/workflows/release.yml) listens for tags matching `v*`. Push only the approved family tag explicitly. Avoid the upstream publishing script and broad tag pushes.
+
 ## What is verified
 
 Repository files describe the following build and runtime configuration. They do not establish the live Portainer settings.
@@ -24,9 +55,11 @@ The family reports Synology Docker managed through Portainer and a Raspberry Pi 
 | Kiosk | `http://<HOST>:<PROD_VNC>/kiosk.html` | `http://<HOST>:<TEST_VNC>/kiosk.html` |
 | Companion | `http://<HOST>:<PROD_API>/` | Unpublished |
 
-The separate Synology test repository is at `ea3cd4d`. The test container launched with the `family-v1.0.2` baseline image. The family verified distinct storage mounts and published ports, and both dashboards loaded. The test companion port remains unpublished. Recheck isolation before each deployment.
+The separate Synology test repository started at `ea3cd4d`. The test container launched with the `family-v1.0.2` baseline image. The family verified distinct storage mounts and published ports, and both dashboards loaded. The test companion port remains unpublished. Recheck isolation before each deployment.
 
-Full Synology functional testing, restart persistence and physical touchscreen checks remain outstanding. The hidden cursor complicates desktop noVNC testing. These results cover the baseline image only.
+At that baseline, Synology functional testing, restart persistence and touchscreen checks were pending. The hidden cursor complicates desktop noVNC testing. These results cover the baseline image only.
+
+The following phase notes are historical snapshots. The production record above supersedes earlier pending items where evidence is available.
 
 ### Phase 1 verification for family-v1.0.3
 
@@ -58,7 +91,7 @@ The fresh install preserved the lockfile and all 32 Linux-specific entries. Depe
 
 Builder generated unsigned NSIS and portable artifacts. A standalone copy of win-unpacked loaded the hash-matched win32-x64.node, saved an event and reopened it on a second launch. The test used blocked Chromium resolution and proxy settings plus renderer offline mode. The host network remained connected. Linux loading, Synology checks and physical touchscreen testing are outstanding.
 
-The candidate audits counted 32 full findings (3 critical, 12 high, 17 moderate) and 10 production findings (0 critical, 2 high, 8 moderate). No Builder or rebuild version upgrade was adopted. Phase 3 remediation remains pending.
+The candidate audits counted 32 full findings (3 critical, 12 high, 17 moderate) and 10 production findings (0 critical, 2 high, 8 moderate). No Builder or rebuild version upgrade was adopted. Phase 3 subsequently updated the packaging chain.
 
 Before Phase 2C acceptance, confirm the image contains the executable and matching native bindings without a first-run download. Test offline cold start and restart persistence with the existing sandbox settings. Recheck the [support schedule](https://releases.electronjs.org/schedule) before selecting a release build.
 
@@ -104,7 +137,7 @@ Use Node 22.24.0 and npm 11.21.3 as below. Vitest 4.1.12 runs in Electron's Node
 
 The install policy also denies `electron-winstaller@5.4.0` copying Squirrel's 7-Zip binaries. The configured Windows targets use NSIS and portable packaging. Reassess before adding Squirrel or changing installer versions.
 
-Windows passed clean `npm ci` with no lockfile changes, `npm ls --all`, install validation, type checks, 181 unit tests, full build, 12 offline suites and the full 14-suite run including news and weather. All 32 Linux lockfile entries remain. Both CI and release workflows already verify npm 11.21.3 before installation on both platforms. Hosted jobs and the Linux candidate remain unverified. Review the [remaining audit risks](ROADMAP.md) before release.
+Windows passed clean `npm ci` with no lockfile changes, `npm ls --all`, install validation, type checks, 181 unit tests, full build, 12 offline suites and the full 14-suite run including news and weather. All 32 Linux lockfile entries remain. Both CI and release workflows already verify npm 11.21.3 before installation on both platforms. Hosted jobs and the Linux candidate were unverified at that phase. Review the [remaining audit risks](ROADMAP.md) before release.
 
 Unsigned Windows x64 NSIS and portable builds succeeded using the local packaging command above with publishing and executable editing disabled. The unpacked SQLite binding matched the installed binary by SHA-256. `npm run e2e:packaged` passed startup, event storage, companion UI and authenticated loopback RPC using an isolated profile. This smoke test runs win-unpacked. It does not install or sign either artifact.
 
@@ -122,7 +155,7 @@ Electron's [safeStorage API](https://www.electronjs.org/docs/latest/api/safe-sto
 
 Windows Phase 4 passed clean `npm ci` with unchanged lockfile hash, `npm ls --all`, type checks, 186 unit tests in 23 files, the full build, all 12 offline suites and all 14 full suites including news and weather. Both audits still report findings listed in [ROADMAP.md](ROADMAP.md). The Phase 3 packaging results and Phase 2C Linux results apply to their respective revisions. Repeat on the final candidate.
 
-## Phase 5 release candidate
+## Phase 5 release verification
 
 The family identifier in `package.json` is `family-v1.0.3`. Check it in Settings → General, `app:getInfo` and companion health. Keep upstream SemVer 0.8.0 for Electron Builder and updater comparisons. Unsigned Windows artifacts use upstream filenames and are for verification only. Do not publish them to the upstream update channel.
 
@@ -130,7 +163,7 @@ Windows passed clean npm 11.21.3 installation with an unchanged lockfile, depend
 
 The full audit reports 0 critical, 1 high and 12 moderate package findings. Omitting development dependencies reports 0 critical, 0 high and 7 moderate. The high tar finding remains in build tooling. Use trusted, locked inputs on isolated builders. Five additional moderate packaging findings involve Electron Builder, app-builder-lib, dmg-builder, electron-builder-squirrel-windows and @electron/universal. Keep the runtime findings described in Phase 4 under review. Docker includes build dependencies, so the omit-dev audit alone cannot establish image safety.
 
-Unsigned x64 NSIS and portable packaging passed with publishing, signing and resource editing disabled. The final win-unpacked smoke test verified the family identifier in both dashboard IPC and companion health, event persistence and authenticated companion RPC. Packaged SQLite and FFmpeg matched the installed SHA-256 digests. The packaged main, preload and renderer HTML matched the corrected build. The installers were generated without running them. Shell syntax and simulated Docker helper checks passed. Actual Linux execution of this revision remains pending.
+Unsigned x64 NSIS and portable packaging passed with publishing, signing and resource editing disabled. The final win-unpacked smoke test verified the family identifier in both dashboard IPC and companion health, event persistence and authenticated companion RPC. Packaged SQLite and FFmpeg matched the installed SHA-256 digests. The packaged main, preload and renderer HTML matched the corrected build. The installers were generated without running them. Shell syntax and simulated Docker helper checks passed. The family subsequently verified the deployed Linux image.
 
 ### Security review and release conditions
 
@@ -140,7 +173,7 @@ Unsigned x64 NSIS and portable packaging passed with publishing, signing and res
 - Raw VNC has no password and listens on loopback inside the container. noVNC exposes interactive control without authentication over HTTP. The optional companion listens on all container interfaces and uses bearer tokens for RPC. An unpublished port can still be reachable from a shared Docker network. Keep untrusted containers off that network. Restrict host access to trusted clients including the Pi and intended phones. Check actual reachability from trusted and guest networks, IPv4 and IPv6 where enabled. Block public forwarding, tunnels and untrusted routes. Do not rely on a private IP alone. Treat the dashboard as physical access to the kiosk.
 - Require explicit acceptance of root execution, disabled sandbox and trusted-network operation. Stop release if the unauthenticated dashboard is accessible to untrusted clients or isolation cannot be verified. Protect backups as secrets, particularly when a Linux keyring is unavailable.
 
-### Candidate and final acceptance
+### Candidate and final acceptance procedure for future builds
 
 After approval and push, run in the separate test clone. Substitute the reviewed full commit for the placeholder. The detached checkout leaves local branches intact.
 

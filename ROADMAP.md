@@ -1,10 +1,10 @@
 # Family release roadmap
 
-The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable in production. It introduced touchscreen kiosk support with a hidden toolbar and cursor. Update this baseline after verified releases. All milestones below are planned. Branch names are proposals.
+Production runs `family-v1.0.3` from `dd684fe553c42217165b69056d8d5dc701e5de65` as of 25 December 2026. See the [deployment record](DEPLOYMENT.md). Later milestones and feature branches remain proposed.
 
 ## family-v1.0.3 — Security and dependency maintenance
 
-Branch `maintenance/dependency-security`. Phase 2B passed Windows acceptance. Phase 2C passed automated Synology verification. Portainer functional acceptance and physical touchscreen testing are deferred to final release acceptance.
+All five phases on `maintenance/dependency-security` are complete. The family confirmed desktop, physical Raspberry Pi and production functional acceptance. Both permanent branches fast-forwarded to the deployed source. The annotated family tag identifies that commit. Closeout was approved with the Linux smoke failure below still open.
 
 Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd4d`. Both audits reported zero low and informational findings. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
 
@@ -13,7 +13,7 @@ Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd
 | Full | 5 → 3 | 24 → 14 | 19 → 17 | 48 → 34 |
 | Production dependencies | 1 → 0 | 5 → 2 | 9 → 8 | 15 → 10 |
 
-### Five-phase plan
+### Original five-phase plan
 
 1. **Compatible patches.** Refresh both audits, trace affected dependency paths and compare upstream fixes. Prioritize cross-spawn and Vite patches within compatible ranges. Keep development servers on loopback. Review each lockfile change and rerun tests.
 2. **Electron upgrade.** Select a supported release, review breaking changes and verify electron-vite and embedded Node compatibility. Rebuild native SQLite and verify startup, preload isolation, IPC and profile persistence on Windows and in the approved test container.
@@ -25,12 +25,12 @@ Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd
 
 Phase 2B.2a and 2B.2b passed isolated Windows runtime and unsigned packaging checks. Phase 2B.3 uses Node 22.24.0, npm 11.21.3, Electron 45.8.2, node-abi 3.106.0 and better-sqlite3 13.2.0 with Drizzle 0.38.4. npm denies the SQLite installation script and Electron Builder 25.1.8 skips native rebuilds. Reassess this setting for every native dependency change. See [installation and rollback](DEPLOYMENT.md).
 
-Windows automated verification passed in the maintenance workspace, including all 181 unit tests and 12 offline suites. The developer confirmed manual acceptance. Pinch limits now apply on each top-level document load. Verify physical touchscreen zoom behavior before kiosk acceptance.
+Windows automated verification passed in the maintenance workspace, including all 181 unit tests and 12 offline suites. The developer confirmed manual acceptance. Pinch limits now apply on each top-level document load. Physical kiosk acceptance was subsequently reported.
 
 Phase 2B's full audit reported 3 critical, 12 high and 17 moderate findings. Production dependencies reported 0 critical, 2 high and 8 moderate.
 
-- Phase 2C automated verification passed on Synology at `d5f8def132e4bb6152651f5ae3fc9dc7e1f46f3b`. The [Docker extraction workaround](DEPLOYMENT.md) and Xvfb restart fix passed offline cold startup and [three consecutive restarts](docker/phase2c-test.sh) with Electron 45.8.2 (ABI 150), native Linux better-sqlite3, SQLite 3.54.1, integrity and probe persistence. Repeat on the final candidate.
-- Phase 4 must investigate and plan migration to asynchronous safeStorage APIs before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
+- Phase 2C automated verification passed on Synology at `d5f8def132e4bb6152651f5ae3fc9dc7e1f46f3b`. The [Docker extraction workaround](DEPLOYMENT.md) and Xvfb restart fix passed offline cold startup and [three consecutive restarts](docker/phase2c-test.sh) with Electron 45.8.2 (ABI 150), native Linux better-sqlite3, SQLite 3.54.1, integrity and probe persistence. The final image also passed three disposable restarts.
+- Phase 4 assessed safeStorage. Complete asynchronous migration before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
 - At each maintenance review and before release, check the [Electron schedule](https://releases.electronjs.org/schedule), record the deployed line's support expiry and plan upgrades in advance. The Electron 45 target has a tentative end date of 27 April 2027.
 
 ### Phase 3 approved
@@ -44,11 +44,11 @@ Fresh npm audit snapshots on 25 December 2026 use the same advisory feed for bot
 | Full | 3 → 0 | 14 → 3 | 11 → 13 | 28 → 16 |
 | Omit dev | 0 → 0 | 2 → 2 | 8 → 8 | 10 → 10 |
 
-Keep tar on the build risk register. The [critical decompression issue](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) is resolved, but high archive handling findings remain. Both app-builder-lib and node-gyp require tar 7. Use trusted build inputs and isolated runners. Recheck upstream support for patched tar before release without forcing a major override. Phase 4 review of Drizzle identifiers and Zod collection limits remains pending.
+Keep tar on the build risk register. The [critical decompression issue](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) is resolved, but high archive handling findings remain. Both app-builder-lib and node-gyp require tar 7. Use trusted build inputs and isolated runners. Recheck upstream support for patched tar before release without forcing a major override. Phase 4 subsequently addressed Drizzle and Zod.
 
 ### Phase 4 runtime updates approved
 
-Phase 3 was approved at `5affdc0`. The remaining tar 7.5.24 build risk is provisionally accepted pending final release review. Do not force tar 8 outside the parent packages' supported ranges.
+Phase 3 was approved at `5affdc0`. The remaining tar 7.5.24 build risk is provisionally accepted subject to trusted-network verification. Do not force tar 8 outside the parent packages' supported ranges.
 
 Phase 4 pins Drizzle ORM 0.45.4, Zod 4.6.7 and fast-xml-parser 5.12.2. The companion returns controlled errors for malformed paths and oversized requests. No database migration or credential format change is required. See [Windows verification](DEPLOYMENT.md).
 
@@ -59,51 +59,32 @@ Phase 4 pins Drizzle ORM 0.45.4, Zod 4.6.7 and fast-xml-parser 5.12.2. The compa
 
 The runtime findings are moderate. Electron Updater pins semver below the range-parser fix. Google Calendar inherits the gaxios, rimraf, glob and minimatch chain. Track compatible upstream releases. Additional development findings are tar and the Builder packaging chain. Recheck before release.
 
-Defer asynchronous safeStorage conversion to a dedicated compatibility change before Electron 46. Cover existing ciphertext, legacy fallback records, temporary keyring failures and rollback without losing stored secrets. Final release acceptance includes Linux Docker, Portainer functional and physical touchscreen verification.
+Defer asynchronous safeStorage conversion to a dedicated compatibility change before Electron 46. Cover existing ciphertext, legacy fallback records, temporary keyring failures and rollback without losing stored secrets.
 
-### Phase 5 release candidate
+### Phase 5 deployed
 
-Phase 4 was approved at `2f13105`. The [family-v1.0.3 candidate](CHANGELOG.md) restricts renderer navigation, popup creation, external protocols and IPC senders. Google sign-in uses its dedicated authorization endpoint. Screensaver and BirdNET image protocols have tighter input checks.
+Phase 4 was approved at `2f13105`. The [family-v1.0.3 release](CHANGELOG.md) restricts renderer navigation, popup creation, external protocols and IPC senders. Google sign-in uses its dedicated authorization endpoint. Screensaver and BirdNET image protocols have tighter input checks.
 
-Keep the tested Docker startup and image layout for this candidate. Root execution, Chromium sandbox disablement and unauthenticated noVNC are material residual risks. Release requires verified trusted-network isolation, restricted mounts, explicit acceptance of those exceptions and review of the [deployment procedure](DEPLOYMENT.md). Evaluate non-root storage ownership, sandbox support and a smaller runtime image in a separate isolated trial. Keep async safeStorage migration scheduled before Electron 46.
+Windows passed 191 unit tests, 12 offline suites, 14 full suites, unsigned packaging and packaged smoke testing. The release audit matched Phase 4. The deployed startup and Docker layout retain root execution, disabled Chromium sandboxing and unauthenticated noVNC. Risk acceptance remains conditional on verified trusted-network isolation.
 
-Windows verification passed 191 unit tests, 12 offline suites, 14 full suites, unsigned packaging and the packaged smoke test. Both security audits match Phase 4. Retain the documented tar and seven moderate runtime findings for release review. Final candidate Docker, Portainer, network isolation, Pi acceptance, backup and rollback rehearsal remain open.
+### Open verification and deferred maintenance
 
-### Release acceptance
+- Prioritize reachability tests from trusted and untrusted networks. Rehearse simultaneous NAS and Pi power-loss recovery. Backup comparison passed. A full restore and rollback rehearsal remains unconfirmed.
+- Track tar 7.5.24 and the five moderate packaging findings, plus the seven moderate runtime findings listed in [deployment security](DEPLOYMENT.md). Review compatible upstream fixes without forced overrides.
+- Trial non-root execution, sandboxing and runtime dependency reduction using disposable storage. Defer npm 12 migration and Windows signing. Review Electron support periodically and migrate safeStorage before Electron 46.
+- After the pinch-zoom follow-up and separate implementation approval, start automatic Shabbat and Yom Tov mode from updated `development`. Preserve the existing upstream integration procedure in [AGENTS.md](AGENTS.md).
+
+### Release acceptance checklist for future releases
 
 - Record before-and-after results from `npm audit` and `npm audit --omit=dev`. Resolve every critical finding or obtain explicit acceptance of documented exposure, mitigation and follow-up. Review outstanding high risks and the Docker sandbox decision.
 - Verify a supported Electron runtime, clean locked installation, type checks, build, the 181-test baseline and offline end-to-end tests. Repeat the [Windows acceptance checks](DEPLOYMENT.md) and verify existing records and settings survive upgrades.
 - Verify test isolation before any deployment. Pass approved container, physical touchscreen, kiosk and companion regressions. Confirm backup and rollback readiness and obtain release approval.
 
-## family-v1.1.0 — On-screen keyboard
+## family-v1.0.4 — Pinch-zoom lifecycle correction
 
-Proposed branch `feature/onscreen-keyboard`
+Planned on `maintenance/pinch-zoom-lifecycle`. Limit zoom requests to the dashboard during navigation recovery. Verify completion on the active document, preserve error reporting and both smoke assertions, and repeat hosted Linux tests. Separately enable manual CI and make Linux offline failures blocking. See the [investigation](DEPLOYMENT.md#hosted-verification).
 
-Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard. App.tsx mounts OskTray. OskInput opens it on focus without checking device type. English, shift and numbers already exist. The outside-click handler exempts inputs and the tray, which matters when adding textareas.
-
-### Desktop testing cursor
-
-Plan an opt-in visible cursor for desktop testing. Keep the physical kitchen touchscreen cursor hidden by default. Investigate both noVNC CSS in `docker/kiosk.css` and x11vnc cursor flags in `docker/start.sh`. Verify desktop visibility without duplicate pointers or changing the kitchen display or hidden toolbar.
-
-### Diagnose before changing activation
-
-1. Compare the same OskInput and a plain field in local Electron and on the physical Pi through kiosk.html. Check which fields actually use OskInput.
-2. Compare touch, pointer, mouse, focus, blur and click events in the noVNC browser and Electron renderer. Record event types and selected elements without recording entered text. Determine whether touch arrives as mouse input and whether focus is missing, immediately lost or followed by dismissal. Translation alone should not block a focus handler.
-3. Check tray visibility, dialog stacking, scaling and scrolling. Enable the keyboard for eligible kitchen kiosk fields regardless of device detection. Make this preference configurable for other installations. Preserve dedicated PIN controls and native mobile keyboards.
-
-Accept when large English, Hebrew and numeric layouts open on eligible fields, switching preserves text and caret, mixed RTL/LTR editing works, and dialogs keep the active field visible. Verify physical typing, dismissal, PIN entry and phone input.
-
-## family-v1.2.0 — Weather enhancements
-
-Proposed branch `feature/weather-enhancements`
-
-Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, settings and existing icons. Keep Open-Meteo as the sole provider. No new dependency is needed. Verify Modi'in–Maccabim–Re'ut coordinates and Celsius in settings, including effects on sun-based themes.
-
-- Extract a compact view for the dashboard and Shabbat Mode that accepts weather data without initiating requests. Show current temperature, condition text and icon, today's high/low and tomorrow's forecast. Retain the five-day dialog.
-- Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
-- Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
-
-## family-v1.3.0 — Shabbat and Yom Tov Mode
+## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
 Proposed branch `feature/shabbat-mode` · Calculation method pending research
 
@@ -122,6 +103,34 @@ Support annual schedule imports with a preview, timezone and date checks, duplic
 - Default to weather cached before Shabbat. Refresh before entry, prevent background weather requests throughout the interval and show when cached data is unavailable or stale. Allow live updates by explicit configuration.
 - Make touch suppression configurable. Silence notifications, alarms and timers. Coordinate with kiosk sleep and screensaver behavior. Verify normal behavior returns only after final exit.
 - Simulate entry, exit, overrides, offline restart, DST and consecutive Shabbat/Yom Tov transitions before rollout.
+
+## family-v1.2.0 — Weather enhancements
+
+Proposed branch `feature/weather-enhancements`
+
+Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, settings and existing icons. Keep Open-Meteo as the sole provider. No new dependency is needed. Verify Modi'in–Maccabim–Re'ut coordinates and Celsius in settings, including effects on sun-based themes.
+
+- Extract a compact view for the dashboard and Shabbat Mode that accepts weather data without initiating requests. Show current temperature, condition text and icon, today's high/low and tomorrow's forecast. Retain the five-day dialog.
+- Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
+- Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
+
+## family-v1.3.0 — On-screen keyboard
+
+Proposed branch `feature/onscreen-keyboard`
+
+Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard. App.tsx mounts OskTray. OskInput opens it on focus without checking device type. English, shift and numbers already exist. The outside-click handler exempts inputs and the tray, which matters when adding textareas.
+
+### Desktop testing cursor
+
+Plan an opt-in visible cursor for desktop testing. Keep the physical kitchen touchscreen cursor hidden by default. Investigate both noVNC CSS in `docker/kiosk.css` and x11vnc cursor flags in `docker/start.sh`. Verify desktop visibility without duplicate pointers or changing the kitchen display or hidden toolbar.
+
+### Diagnose before changing activation
+
+1. Compare the same OskInput and a plain field in local Electron and on the physical Pi through kiosk.html. Check which fields actually use OskInput.
+2. Compare touch, pointer, mouse, focus, blur and click events in the noVNC browser and Electron renderer. Record event types and selected elements without recording entered text. Determine whether touch arrives as mouse input and whether focus is missing, immediately lost or followed by dismissal. Translation alone should not block a focus handler.
+3. Check tray visibility, dialog stacking, scaling and scrolling. Enable the keyboard for eligible kitchen kiosk fields regardless of device detection. Make this preference configurable for other installations. Preserve dedicated PIN controls and native mobile keyboards.
+
+Accept when large English, Hebrew and numeric layouts open on eligible fields, switching preserves text and caret, mixed RTL/LTR editing works, and dialogs keep the active field visible. Verify physical typing, dismissal, PIN entry and phone input.
 
 ## family-v1.4.0 — Kitchen recipe mode
 
