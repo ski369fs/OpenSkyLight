@@ -5,7 +5,7 @@ name: CI
 # full check passes on the exact commit being released.
 on:
   push:
-    branches: [main]
+    branches: [main, ci/verify-family-v1.0.3]
   pull_request:
   workflow_call:
 
@@ -21,6 +21,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dd684fe553c42217165b69056d8d5dc701e5de65
+
+      - name: Verify deployed source revision
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "dd684fe553c42217165b69056d8d5dc701e5de65"
 
       - uses: actions/setup-node@v4
         with:
@@ -69,6 +77,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dd684fe553c42217165b69056d8d5dc701e5de65
+
+      - name: Verify deployed source revision
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "dd684fe553c42217165b69056d8d5dc701e5de65"
 
       - uses: actions/setup-node@v4
         with:
