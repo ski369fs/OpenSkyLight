@@ -74,10 +74,12 @@ export function createCompanionServer(deps: CompanionServerDeps) {
       let size = 0
       const chunks: Buffer[] = []
       req.on('data', (chunk: Buffer) => {
+        if (size > MAX_BODY_BYTES) return
         size += chunk.length
         if (size > MAX_BODY_BYTES) {
+          // Stop buffering but leave the socket open long enough to send 413.
+          chunks.length = 0
           resolve(null)
-          req.destroy()
           return
         }
         chunks.push(chunk)
@@ -100,13 +102,20 @@ export function createCompanionServer(deps: CompanionServerDeps) {
       sendJson(res, 401, { ok: false, error: { code: 'UNAUTHORIZED', message: 'Not paired — scan the QR code on the kiosk' } })
       return
     }
-    const channel = decodeURIComponent(channelRaw) as IpcChannel
+    let channel: IpcChannel
+    try {
+      channel = decodeURIComponent(channelRaw) as IpcChannel
+    } catch {
+      sendJson(res, 400, { ok: false, error: { code: 'INVALID', message: 'Invalid channel encoding' } })
+      return
+    }
     if (!COMPANION_CHANNELS.has(channel)) {
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Unknown channel' } })
       return
     }
     const body = await readBody(req)
     if (body === null) {
+      res.setHeader('Connection', 'close')
       sendJson(res, 413, { ok: false, error: { code: 'TOO_LARGE', message: 'Request too large' } })
       return
     }
@@ -123,7 +132,14 @@ export function createCompanionServer(deps: CompanionServerDeps) {
 
   async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> {
     // strip query, normalize, and refuse anything that escapes the root
-    const clean = normalize(decodeURIComponent(urlPath.split('?')[0])).replace(/^(\.\.[/\\])+/, '')
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(urlPath.split('?')[0])
+    } catch {
+      res.writeHead(400).end('Invalid path encoding')
+      return
+    }
+    const clean = normalize(decoded).replace(/^(\.\.[/\\])+/, '')
     let filePath = join(deps.staticRoot, clean)
     if (!filePath.startsWith(deps.staticRoot + sep) && filePath !== deps.staticRoot) {
       res.writeHead(403).end()

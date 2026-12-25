@@ -33,7 +33,7 @@ Phase 2B's full audit reported 3 critical, 12 high and 17 moderate findings. Pro
 - Phase 4 must investigate and plan migration to asynchronous safeStorage APIs before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
 - At each maintenance review and before release, check the [Electron schedule](https://releases.electronjs.org/schedule), record the deployed line's support expiry and plan upgrades in advance. The Electron 45 target has a tentative end date of 27 April 2027.
 
-### Phase 3 candidate for review
+### Phase 3 approved
 
 Vitest 4.1.12 removes Tinypool and supports the existing Vite 6.4.6. Electron Builder 26.18.0 updates the packaging chain to @electron/rebuild 4.2.1 and tar 7.5.24. Electron, better-sqlite3 and electron-vite remain unchanged. See [installation and verification](DEPLOYMENT.md).
 
@@ -45,6 +45,21 @@ Fresh npm audit snapshots on 25 December 2026 use the same advisory feed for bot
 | Omit dev | 0 → 0 | 2 → 2 | 8 → 8 | 10 → 10 |
 
 Keep tar on the build risk register. The [critical decompression issue](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) is resolved, but high archive handling findings remain. Both app-builder-lib and node-gyp require tar 7. Use trusted build inputs and isolated runners. Recheck upstream support for patched tar before release without forcing a major override. Phase 4 review of Drizzle identifiers and Zod collection limits remains pending.
+
+### Phase 4 runtime candidate for review
+
+Phase 3 was approved at `5affdc0`. The remaining tar 7.5.24 build risk is provisionally accepted pending final release review. Do not force tar 8 outside the parent packages' supported ranges.
+
+Phase 4 pins Drizzle ORM 0.45.4, Zod 4.6.7 and fast-xml-parser 5.12.2. The companion returns controlled errors for malformed paths and oversized requests. No database migration or credential format change is required. See [Windows verification](DEPLOYMENT.md).
+
+| Audit | Critical | High | Moderate | Total |
+| --- | --- | --- | --- | --- |
+| Full | 0 → 0 | 3 → 1 | 13 → 12 | 16 → 13 |
+| Omit dev | 0 → 0 | 2 → 0 | 8 → 7 | 10 → 7 |
+
+The runtime findings are moderate. Electron Updater pins semver below the range-parser fix. Google Calendar inherits the gaxios, rimraf, glob and minimatch chain. Track compatible upstream releases. Additional development findings are tar and the Builder packaging chain. Recheck before release.
+
+Defer asynchronous safeStorage conversion to a dedicated compatibility change before Electron 46. Cover existing ciphertext, legacy fallback records, temporary keyring failures and rollback without losing stored secrets. Final release acceptance includes Linux Docker, Portainer functional and physical touchscreen verification.
 
 ### Release acceptance
 

@@ -7,7 +7,8 @@ import { createCompanionTokens } from '../../src/main/companion/companionTokens'
 import { pickLanAddresses } from '../../src/main/companion/lanAddress'
 import { createCompanionServer, type CompanionServer } from '../../src/main/companion/companionServer'
 import type { SettingsService } from '../../src/main/services/settingsService'
-import type { IpcResult } from '../../src/shared/ipc/contract'
+import type { IpcChannel, IpcResult } from '../../src/shared/ipc/contract'
+import { buildChannelTable, dispatch, type Services } from '../../src/main/ipc/router'
 
 function settingsStub(companion = { enabled: true, port: 0 }): SettingsService {
   const store = new Map<string, string>()
@@ -118,7 +119,7 @@ describe('companionServer', () => {
   })
 
   /** Boot a real server on an OS-assigned port with a stub dispatcher. */
-  async function boot(dispatchImpl?: (channel: string, payload: unknown) => Promise<IpcResult<unknown>>) {
+  async function boot(dispatchImpl?: (channel: IpcChannel, payload: unknown) => Promise<IpcResult<unknown>>) {
     staticRoot = mkdtempSync(join(tmpdir(), 'osl-companion-'))
     writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>companion</title>')
     mkdirSync(join(staticRoot, 'assets'))
@@ -176,6 +177,39 @@ describe('companionServer', () => {
       })
       expect(res.status, channel).toBe(404)
     }
+  })
+
+  it('returns structured errors for malformed requests without dispatching', async () => {
+    let calls = 0
+    const { base, token } = await boot(async () => {
+      calls++
+      return { ok: true, data: null }
+    })
+    const post = (channel: string, body: string) => fetch(`${base}/api/rpc/${channel}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body
+    })
+    expect((await fetch(`${base}/bad%ZZ`)).status).toBe(400)
+    expect((await post('bad%ZZ', '{}')).status).toBe(400)
+    expect((await post('lists:create', '{')).status).toBe(400)
+    const oversized = await post('lists:create', 'x'.repeat(65537))
+    expect(oversized.status).toBe(413)
+    expect(await oversized.json()).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } })
+    expect(calls).toBe(0)
+  })
+
+  it('uses the IPC validator for authenticated RPC and rejects oversized recurrence arrays', async () => {
+    const services = {} as Services
+    const table = buildChannelTable(services)
+    const { base, token } = await boot((channel, body) =>
+      dispatch(services, table, channel, body, { gate: 'none' })
+    )
+    const result = await fetch(`${base}/api/rpc/chores:update`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: 'test', recurrence: { freq: 'weekly', byWeekdays: Array(1000).fill(1) } })
+    })
+    expect(result.status).toBe(200)
+    expect(await result.json()).toMatchObject({ ok: false, error: { code: 'INVALID' } })
   })
 
   it('passes the JSON body through to dispatch', async () => {

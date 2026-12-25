@@ -98,7 +98,7 @@ Startup polls `xset q` with bounded probes and a 20-second readiness deadline. A
 
 The family confirmed automated Synology acceptance at `d5f8def132e4bb6152651f5ae3fc9dc7e1f46f3b`. Electron 45.8.2 (ABI 150) and the native Linux better-sqlite3 binding with SQLite 3.54.1 passed offline cold startup and three consecutive restarts. The Xvfb fix worked, database integrity passed and the SQLite probe persisted. Repeat this test on the final candidate. Portainer functional checks including mounted profile persistence and physical touchscreen testing are consolidated into final release acceptance.
 
-### Phase 3 — Windows candidate
+### Phase 3 — approved Windows configuration
 
 Use Node 22.24.0 and npm 11.21.3 as below. Vitest 4.1.12 runs in Electron's Node mode with Vite 6.4.6. Builder 26.18.0 brings @electron/rebuild 4.2.1, node-gyp 12.4.0 and node-abi 4.45.0 (Electron 45 ABI 150). Keep `npmRebuild: false`, ASAR unpack rules and the Docker system-unzip path. No runtime package versions changed.
 
@@ -107,6 +107,20 @@ The install policy also denies `electron-winstaller@5.4.0` copying Squirrel's 7-
 Windows passed clean `npm ci` with no lockfile changes, `npm ls --all`, install validation, type checks, 181 unit tests, full build, 12 offline suites and the full 14-suite run including news and weather. All 32 Linux lockfile entries remain. Both CI and release workflows already verify npm 11.21.3 before installation on both platforms. Hosted jobs and the Linux candidate remain unverified. Review the [remaining audit risks](ROADMAP.md) before release.
 
 Unsigned Windows x64 NSIS and portable builds succeeded using the local packaging command above with publishing and executable editing disabled. The unpacked SQLite binding matched the installed binary by SHA-256. `npm run e2e:packaged` passed startup, event storage, companion UI and authenticated loopback RPC using an isolated profile. This smoke test runs win-unpacked. It does not install or sign either artifact.
+
+### Phase 4 — runtime verification
+
+Drizzle ORM 0.45.4, Zod 4.6.7 and fast-xml-parser 5.12.2 address the [identifier](https://github.com/advisories/GHSA-gpj5-g38j-94v9), [collection validation](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) and [XML parsing](https://github.com/advisories/GHSA-474x-hrwr-fgx4) findings. Keep the existing Electron 45.8.2, better-sqlite3 13.2.0, npm 11.21.3, Docker provisioning and Xvfb startup procedures.
+
+Before updating, a disposable Phase 3 database was seeded with a person, event, chore and settings. Reopening under Phase 4 reproduced the complete schema and all 16 tables' rows, with clean integrity and foreign key checks. The [database and validation tests](tests/unit/runtimeValidation.test.ts) cover fresh initialization, WAL, commit, rollback, foreign key enforcement, reopen and schema version 1. No migrations changed.
+
+The shared IPC dispatcher still checks the parental gate where required and validates data before invoking handlers. The companion retains bearer authentication, its channel allowlist and the 64 KiB body cap. Malformed path encoding and JSON return HTTP 400. Oversized bodies return 413 without retaining further chunks. Schema errors retain the existing INVALID envelope. Review the [companion tests](tests/unit/companion.test.ts) when changing these boundaries.
+
+The Linux updater is disabled. Packaged Windows uses concrete version comparisons. The [semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) affects range parsing. Updater 6.8.11 still requests ~7.7.3, so retain 6.8.9 pending a compatible fix. No direct user-controlled glob patterns were identified in the Google Calendar API path. Keep monitoring both chains.
+
+Electron's [safeStorage API](https://www.electronjs.org/docs/latest/api/safe-storage) supports asynchronous reads of legacy encrypted data. Google secrets, refresh tokens and camera URLs currently use synchronous callers and can be cleared on decryption failure. Before migration, test Windows and Linux with synthetic fixtures, including unavailable and restored keyrings, basic_text, legacy plain-prefixed records, key rotation and rollback. Preserve ciphertext on transient errors and never silently downgrade protected records. No live credentials are needed.
+
+Windows Phase 4 passed clean `npm ci` with unchanged lockfile hash, `npm ls --all`, type checks, 186 unit tests in 23 files, the full build, all 12 offline suites and all 14 full suites including news and weather. Both audits still report findings listed in [ROADMAP.md](ROADMAP.md). The Phase 3 packaging results and Phase 2C Linux results apply to their respective revisions. Repeat on the final candidate.
 
 ## Local development
 
