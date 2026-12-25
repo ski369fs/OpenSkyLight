@@ -94,7 +94,19 @@ The family confirmed that `541c0d1` built successfully on Synology with Node 22.
 
 Docker stops the old container processes on restart but retains the writable layer. The dedicated kiosk has one X server and a private temporary directory. Only the application profile is mounted. [Startup](docker/start.sh) removes only `/tmp/.X99-lock` and `/tmp/.X11-unix/X99` before launching Xvfb. Never run this entrypoint twice in a live container or share the host X socket directory or temporary directory with it.
 
-Startup polls `xset q` with bounded probes and a 20-second readiness deadline. An unexpected Xvfb exit logs its status and fails startup or requests Electron shutdown after handoff. Rebuild and verify all three disposable restarts before testing the existing Portainer stack. Mounted data persistence, physical kiosk checks and hosted workflow execution remain pending.
+Startup polls `xset q` with bounded probes and a 20-second readiness deadline. An unexpected Xvfb exit logs its status and fails startup or requests Electron shutdown after handoff.
+
+The family confirmed automated Synology acceptance at `d5f8def132e4bb6152651f5ae3fc9dc7e1f46f3b`. Electron 45.8.2 (ABI 150) and the native Linux better-sqlite3 binding with SQLite 3.54.1 passed offline cold startup and three consecutive restarts. The Xvfb fix worked, database integrity passed and the SQLite probe persisted. Repeat this test on the final candidate. Portainer functional checks including mounted profile persistence and physical touchscreen testing are consolidated into final release acceptance.
+
+### Phase 3 — Windows candidate
+
+Use Node 22.24.0 and npm 11.21.3 as below. Vitest 4.1.12 runs in Electron's Node mode with Vite 6.4.6. Builder 26.18.0 brings @electron/rebuild 4.2.1, node-gyp 12.4.0 and node-abi 4.45.0 (Electron 45 ABI 150). Keep `npmRebuild: false`, ASAR unpack rules and the Docker system-unzip path. No runtime package versions changed.
+
+The install policy also denies `electron-winstaller@5.4.0` copying Squirrel's 7-Zip binaries. The configured Windows targets use NSIS and portable packaging. Reassess before adding Squirrel or changing installer versions.
+
+Windows passed clean `npm ci` with no lockfile changes, `npm ls --all`, install validation, type checks, 181 unit tests, full build, 12 offline suites and the full 14-suite run including news and weather. All 32 Linux lockfile entries remain. Both CI and release workflows already verify npm 11.21.3 before installation on both platforms. Hosted jobs and the Linux candidate remain unverified. Review the [remaining audit risks](ROADMAP.md) before release.
+
+Unsigned Windows x64 NSIS and portable builds succeeded using the local packaging command above with publishing and executable editing disabled. The unpacked SQLite binding matched the installed binary by SHA-256. `npm run e2e:packaged` passed startup, event storage, companion UI and authenticated loopback RPC using an isolated profile. This smoke test runs win-unpacked. It does not install or sign either artifact.
 
 ## Local development
 

@@ -4,7 +4,7 @@ The confirmed Git baseline is `family-v1.0.2` at `d33891f`, reported as stable i
 
 ## family-v1.0.3 — Security and dependency maintenance
 
-Branch `maintenance/dependency-security`. Phase 2B is complete on Windows, including developer acceptance. Linux Docker and physical kiosk verification remain open before release.
+Branch `maintenance/dependency-security`. Phase 2B passed Windows acceptance. Phase 2C passed automated Synology verification. Portainer functional acceptance and physical touchscreen testing are deferred to final release acceptance.
 
 Phase 1 audit snapshots before and after compatible lockfile updates from `ea3cd4d`. Both audits reported zero low and informational findings. Assess Electron as a deployed runtime even though npm classifies it as a development dependency.
 
@@ -27,11 +27,24 @@ Phase 2B.2a and 2B.2b passed isolated Windows runtime and unsigned packaging che
 
 Windows automated verification passed in the maintenance workspace, including all 181 unit tests and 12 offline suites. The developer confirmed manual acceptance. Pinch limits now apply on each top-level document load. Verify physical touchscreen zoom behavior before kiosk acceptance.
 
-Only packaging compatibility testing was brought forward from Phase 3. Builder and rebuild upgrades remain deferred. The workspace full audit reported 3 critical, 12 high and 17 moderate findings. Production dependencies reported 0 critical, 2 high and 8 moderate. Address tar, Tinypool and Vitest in Phase 3 and review Drizzle and Zod in Phase 4.
+Phase 2B's full audit reported 3 critical, 12 high and 17 moderate findings. Production dependencies reported 0 critical, 2 high and 8 moderate.
 
-- Phase 2C Synology testing confirmed the [Docker extraction workaround](DEPLOYMENT.md) at `541c0d1`. The build, offline cold start, SQLite integrity and probe write passed. The first restart failed on a stale Xvfb display lock. Verify display cleanup and readiness with [three disposable offline restarts](docker/phase2c-test.sh), then check Portainer test profile persistence and physical touchscreen behavior. Preserve the existing sandbox configuration and manual restart policy.
+- Phase 2C automated verification passed on Synology at `d5f8def132e4bb6152651f5ae3fc9dc7e1f46f3b`. The [Docker extraction workaround](DEPLOYMENT.md) and Xvfb restart fix passed offline cold startup and [three consecutive restarts](docker/phase2c-test.sh) with Electron 45.8.2 (ABI 150), native Linux better-sqlite3, SQLite 3.54.1, integrity and probe persistence. Repeat on the final candidate.
 - Phase 4 must investigate and plan migration to asynchronous safeStorage APIs before Electron 46. Test decryption of existing ciphertext with synthetic fixtures, handle unavailable Linux keyrings and prevent silent loss or weakening of credential protection.
 - At each maintenance review and before release, check the [Electron schedule](https://releases.electronjs.org/schedule), record the deployed line's support expiry and plan upgrades in advance. The Electron 45 target has a tentative end date of 27 April 2027.
+
+### Phase 3 candidate for review
+
+Vitest 4.1.12 removes Tinypool and supports the existing Vite 6.4.6. Electron Builder 26.18.0 updates the packaging chain to @electron/rebuild 4.2.1 and tar 7.5.24. Electron, better-sqlite3 and electron-vite remain unchanged. See [installation and verification](DEPLOYMENT.md).
+
+Fresh npm audit snapshots on 25 December 2026 use the same advisory feed for both comparisons. Counts include packages affected through dependencies.
+
+| Scope | Critical | High | Moderate | Total |
+| --- | --- | --- | --- | --- |
+| Full | 3 → 0 | 14 → 3 | 11 → 13 | 28 → 16 |
+| Omit dev | 0 → 0 | 2 → 2 | 8 → 8 | 10 → 10 |
+
+Keep tar on the build risk register. The [critical decompression issue](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) is resolved, but high archive handling findings remain. Both app-builder-lib and node-gyp require tar 7. Use trusted build inputs and isolated runners. Recheck upstream support for patched tar before release without forcing a major override. Phase 4 review of Drizzle identifiers and Zod collection limits remains pending.
 
 ### Release acceptance
 
