@@ -1163,6 +1163,7 @@ function SleepSection() {
 }
 
 function GeneralTab() {
+  const { data: info } = useAppInfo()
   const { data: settings } = useSettings()
   const mutation = useSettingsMutation()
   if (!settings) return null
@@ -1235,6 +1236,7 @@ function GeneralTab() {
           label="Launch on startup"
         />
       </div>
+      {info && <p className="text-sm text-ink-soft">OpenSkyLight {info.version}</p>}
     </div>
   )
 }

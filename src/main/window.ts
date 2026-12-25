@@ -1,8 +1,15 @@
-import { BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
+import { pathToFileURL } from 'node:url'
+import { protectDashboard } from './rendererSecurity'
 
 export function createMainWindow(): BrowserWindow {
-  const isDev = !!process.env['ELECTRON_RENDERER_URL']
+  const devUrl = !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
+  const isDev = !!devUrl
+  const dashboard = devUrl ? new URL(devUrl) : pathToFileURL(join(__dirname, '../renderer/index.html'))
+  if (devUrl && (dashboard.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(dashboard.hostname))) {
+    throw new Error('Development renderer must use loopback HTTP')
+  }
   // Dev runs windowed by default; production runs kiosk fullscreen.
   // Override with --kiosk (force kiosk in dev) or --windowed (force windowed in prod).
   const windowed = process.argv.includes('--windowed') || (isDev && !process.argv.includes('--kiosk'))
@@ -33,16 +40,7 @@ export function createMainWindow(): BrowserWindow {
       if (!contents.isDestroyed()) console.error('[kiosk] Failed to lock pinch zoom', error)
     }
   })
-  // Any external link goes to the system browser, never inside the kiosk
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  if (isDev) {
-    void win.loadURL(process.env['ELECTRON_RENDERER_URL']!)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  protectDashboard(contents, dashboard.href)
+  void win.loadURL(dashboard.href)
   return win
 }

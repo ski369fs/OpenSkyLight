@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+declare const location: { protocol: string }
+
 const ALLOWED_INVOKE_PREFIXES = [
   'app:',
   'settings:',
@@ -46,4 +48,6 @@ const bridge: OslBridge = {
   }
 }
 
-contextBridge.exposeInMainWorld('osl', bridge)
+if (process.isMainFrame && ['file:', 'http:'].includes(location.protocol)) {
+  contextBridge.exposeInMainWorld('osl', bridge)
+}

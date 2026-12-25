@@ -1,7 +1,9 @@
-import { app, ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow } from 'electron'
 import { DateTime } from 'luxon'
 import type { ZodType } from 'zod'
 import { ZodError } from 'zod'
+import { familyVersion } from '../../../package.json'
+import { trustedSender } from '../rendererSecurity'
 import type { IpcChannel, IpcContract, IpcResult } from '@shared/ipc/contract'
 import * as s from '@shared/ipc/schemas'
 import { AppError } from '../services/errors'
@@ -162,7 +164,10 @@ export async function dispatch<K extends IpcChannel>(
 
 export function registerIpcHandlers(services: Services, table: ChannelTable): void {
   for (const channel of table.keys()) {
-    ipcMain.handle(channel, (_event, payload) => dispatch(services, table, channel, payload, { gate: 'pin' }))
+    ipcMain.handle(channel, (event, payload) => {
+      if (!trustedSender(event)) return { ok: false, error: { code: 'FORBIDDEN', message: 'Untrusted renderer' } }
+      return dispatch(services, table, channel, payload, { gate: 'pin' })
+    })
   }
 }
 
@@ -178,7 +183,7 @@ export function buildChannelTable(services: Services): ChannelTable {
   }
 
   handle('app:getInfo', null, () => ({
-    version: app.getVersion(),
+    version: familyVersion,
     platform: process.platform,
     zone: DateTime.local().zoneName ?? 'UTC',
     plaintextSecrets: secretsStoredAsPlainText()

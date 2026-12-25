@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { familyVersion } from '../../package.json'
 import { join } from 'path'
 import { DateTime } from 'luxon'
 import { openDatabase } from './db/client'
@@ -85,7 +86,7 @@ if (!gotLock) {
       settings,
       tokens: createCompanionTokens(settings),
       dispatch: (channel, payload) => dispatch(services, channelTable, channel, payload, { gate: 'none' }),
-      version: app.getVersion(),
+      version: familyVersion,
       staticRoot: join(__dirname, '../companion')
     })
     app.on('will-quit', () => companion.shutdown())

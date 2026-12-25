@@ -24,6 +24,30 @@ try {
   app.process().stderr.on('data', (chunk) => { stderr += chunk })
   const page = await app.firstWindow()
   await waitForBoot(page)
+  const info = await page.evaluate(() => window.osl.invoke('app:getInfo'))
+  assert.equal(info.data.version, require('../package.json').familyVersion)
+  const dashboard = page.url()
+  assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
+  assert.equal(await page.evaluate(() => window.open('about:blank') === null), true)
+  const blocked = await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Missing navigation event')), 5000)
+      contents.once('will-frame-navigate', (event) => {
+        clearTimeout(timer)
+        resolve(event.defaultPrevented)
+      })
+      void contents.executeJavaScript("location.href = 'http://127.0.0.1:1/'").catch(reject)
+    })
+  })
+  assert.equal(blocked, true)
+  assert.equal(page.url(), dashboard)
+  const recovered = page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && frame.url() === dashboard)
+  await page.evaluate(() => { window.location.href = 'about:blank' })
+  await recovered
+  await waitForBoot(page)
+  assert.equal(page.url(), dashboard)
+  assert.equal(app.windows().length, 1)
   const cdp = await page.context().newCDPSession(page)
   async function checkPinchZoom() {
     await cdp.send('Input.synthesizePinchGesture', {

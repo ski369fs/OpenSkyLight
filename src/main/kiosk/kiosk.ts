@@ -1,6 +1,7 @@
 import { app, dialog, net, powerMonitor, powerSaveBlocker, protocol } from 'electron'
 import { readdirSync } from 'node:fs'
-import { join, resolve, extname } from 'node:path'
+import { lstat } from 'node:fs/promises'
+import { join, extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DateTime } from 'luxon'
 import type { SettingsService } from '../services/settingsService'
@@ -50,14 +51,23 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
 
   /** Photos are served through osl-photo:// so the sandboxed renderer never touches the filesystem. */
   function registerPhotoProtocol(): void {
-    protocol.handle('osl-photo', (request) => {
+    protocol.handle('osl-photo', async (request) => {
       const folder = settings.getAll().screensaver.folder
       if (!folder) return new Response('no folder', { status: 404 })
       const url = new URL(request.url)
-      const name = decodeURIComponent(url.pathname.replace(/^\//, ''))
-      const full = resolve(join(folder, name))
-      // path-traversal guard: the resolved file must stay inside the folder
-      if (!full.startsWith(resolve(folder))) return new Response('forbidden', { status: 403 })
+      let name: string
+      try {
+        name = decodeURIComponent(url.pathname.replace(/^\//, ''))
+      } catch {
+        return new Response('bad request', { status: 400 })
+      }
+      // Only direct, regular photo files from the configured directory.
+      if (url.host !== 'photos' || /[\\/:\0]/.test(name) || !PHOTO_EXTENSIONS.has(extname(name).toLowerCase())) {
+        return new Response('forbidden', { status: 403 })
+      }
+      const full = join(folder, name)
+      const stat = await lstat(full).catch(() => null)
+      if (!stat?.isFile()) return new Response('not found', { status: 404 })
       return net.fetch(pathToFileURL(full).toString())
     })
   }
@@ -72,8 +82,12 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
       const url = new URL(request.url)
       const base = url.searchParams.get('base') ?? ''
       const sci = url.searchParams.get('sci') ?? ''
-      if (!/^https?:\/\//i.test(base) || sci === '') return new Response('bad request', { status: 400 })
-      return net.fetch(`${base}/media/image/${encodeURIComponent(sci)}`)
+      const origin = URL.parse(base)
+      if (url.host !== 'image' || !origin || !['http:', 'https:'].includes(origin.protocol) ||
+          origin.origin !== base || !sci || sci === '.' || sci === '..') {
+        return new Response('bad request', { status: 400 })
+      }
+      return net.fetch(`${base}/media/image/${encodeURIComponent(sci)}`, { redirect: 'error' })
     })
   }
 

@@ -3,7 +3,9 @@
 set -euo pipefail
 [[ $# == 1 && ( $1 == build || $1 == offline ) ]] || { echo "Usage: $0 build|offline" >&2; exit 2; }
 revision=$(git rev-parse --verify HEAD)
-image="openskylight:phase2c-${revision:0:12}"
+family=$(git show "$revision:package.json" | sed -n 's/^  "familyVersion": "\([^"]*\)",*$/\1/p')
+[[ $family =~ ^family-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid familyVersion' >&2; exit 1; }
+image="openskylight:$family-rc-${revision:0:12}"
 binary=/app/node_modules/electron/dist/electron
 fail() { echo "$*" >&2; exit 1; }
 

@@ -37,6 +37,33 @@ afterEach(() => {
   setPlatform(realPlatform)
 })
 
+describe('kiosk image protocols', () => {
+  function handler(scheme: string) {
+    const { kiosk } = makeKiosk()
+    kiosk.start()
+    const entry = electronMock.protocol.handle.mock.calls.find(([name]) => name === scheme)
+    kiosk.stop()
+    if (!entry) throw new Error(`Missing handler for ${scheme}`)
+    return entry[1] as (request: { url: string }) => Response | Promise<Response>
+  }
+
+  it('rejects nested photo paths, non-images and invalid encoding', async () => {
+    const photo = handler('osl-photo')
+    for (const path of ['sub%2Ffile.png', 'sub%5Cfile.jpg', 'notes.txt']) {
+      expect((await photo({ url: `osl-photo://photos/${path}` })).status).toBe(403)
+    }
+    expect((await photo({ url: 'osl-photo://photos/%ZZ.jpg' })).status).toBe(400)
+  })
+
+  it('rejects BirdNET image requests outside the fixed endpoint format', async () => {
+    const bird = handler('osl-bird')
+    for (const base of ['file:///photos', 'https://example.org/path', 'https://example.org?query']) {
+      const url = `osl-bird://image?base=${encodeURIComponent(base)}&sci=bird`
+      expect((await bird({ url })).status).toBe(400)
+    }
+  })
+})
+
 describe('kiosk idle detection', () => {
   it('on Linux uses renderer-reported activity, not powerMonitor', () => {
     setPlatform('linux')

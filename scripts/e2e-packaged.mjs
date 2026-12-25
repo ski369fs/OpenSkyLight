@@ -1,6 +1,7 @@
 // Boots the PACKAGED app (dist/win-unpacked, or dist/linux-unpacked on Linux) to verify asar paths and the
 // rebuilt native module work outside the dev harness.
 import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -21,6 +22,9 @@ const app = await electron.launch({
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('[data-tile-type="todayEvents"]', { timeout: 20000 }) // home is the boot view
+  const info = await page.evaluate(() => window.osl.invoke('app:getInfo'))
+  const { familyVersion } = createRequire(import.meta.url)('../package.json')
+  if (!info.ok || info.data.version !== familyVersion) throw new Error('Unexpected packaged family version')
   await page.getByRole('button', { name: 'Week', exact: true }).click()
   // prove the database works in the packaged build
   await page.getByLabel('Add event').click()
@@ -36,6 +40,8 @@ try {
     const issued = await window.osl.invoke('companion:issueToken', undefined)
     return issued.data.url.split('#t=')[1]
   })
+  const health = await fetch('http://127.0.0.1:8425/api/health')
+  if ((await health.json()).version !== familyVersion) throw new Error('Unexpected companion family version')
   const shell = await fetch('http://127.0.0.1:8425/')
   if (shell.status !== 200 || !(await shell.text()).includes('OpenSkyLight'))
     throw new Error(`companion shell not served from asar: ${shell.status}`)

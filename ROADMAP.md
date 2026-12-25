@@ -46,7 +46,7 @@ Fresh npm audit snapshots on 25 December 2026 use the same advisory feed for bot
 
 Keep tar on the build risk register. The [critical decompression issue](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) is resolved, but high archive handling findings remain. Both app-builder-lib and node-gyp require tar 7. Use trusted build inputs and isolated runners. Recheck upstream support for patched tar before release without forcing a major override. Phase 4 review of Drizzle identifiers and Zod collection limits remains pending.
 
-### Phase 4 runtime candidate for review
+### Phase 4 runtime updates approved
 
 Phase 3 was approved at `5affdc0`. The remaining tar 7.5.24 build risk is provisionally accepted pending final release review. Do not force tar 8 outside the parent packages' supported ranges.
 
@@ -60,6 +60,14 @@ Phase 4 pins Drizzle ORM 0.45.4, Zod 4.6.7 and fast-xml-parser 5.12.2. The compa
 The runtime findings are moderate. Electron Updater pins semver below the range-parser fix. Google Calendar inherits the gaxios, rimraf, glob and minimatch chain. Track compatible upstream releases. Additional development findings are tar and the Builder packaging chain. Recheck before release.
 
 Defer asynchronous safeStorage conversion to a dedicated compatibility change before Electron 46. Cover existing ciphertext, legacy fallback records, temporary keyring failures and rollback without losing stored secrets. Final release acceptance includes Linux Docker, Portainer functional and physical touchscreen verification.
+
+### Phase 5 release candidate
+
+Phase 4 was approved at `2f13105`. The [family-v1.0.3 candidate](CHANGELOG.md) restricts renderer navigation, popup creation, external protocols and IPC senders. Google sign-in uses its dedicated authorization endpoint. Screensaver and BirdNET image protocols have tighter input checks.
+
+Keep the tested Docker startup and image layout for this candidate. Root execution, Chromium sandbox disablement and unauthenticated noVNC are material residual risks. Release requires verified trusted-network isolation, restricted mounts, explicit acceptance of those exceptions and review of the [deployment procedure](DEPLOYMENT.md). Evaluate non-root storage ownership, sandbox support and a smaller runtime image in a separate isolated trial. Keep async safeStorage migration scheduled before Electron 46.
+
+Windows verification passed 191 unit tests, 12 offline suites, 14 full suites, unsigned packaging and the packaged smoke test. Both security audits match Phase 4. Retain the documented tar and seven moderate runtime findings for release review. Final candidate Docker, Portainer, network isolation, Pi acceptance, backup and rollback rehearsal remain open.
 
 ### Release acceptance
 

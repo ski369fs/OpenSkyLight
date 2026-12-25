@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { AddressInfo } from 'node:net'
 import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library'
 import { safeStorage, shell } from 'electron'
+import { isGoogleAuthorizationUrl } from '../rendererSecurity'
 import { and, eq, isNull } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { AppDb } from '../db/client'
@@ -145,7 +146,15 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService) {
           code_challenge_method: CodeChallengeMethod.S256,
           code_challenge: challenge
         })
-        void shell.openExternal(authUrl)
+        if (!isGoogleAuthorizationUrl(authUrl)) {
+          cleanup()
+          reject(new AppError('AUTH_DENIED', 'Unexpected Google sign-in address'))
+          return
+        }
+        void shell.openExternal(authUrl).catch(() => {
+          cleanup()
+          reject(new AppError('AUTH_DENIED', 'Unable to open Google sign-in'))
+        })
       })
       server.on('error', (err) => {
         cleanup()

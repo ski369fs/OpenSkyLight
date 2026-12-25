@@ -122,6 +122,56 @@ Electron's [safeStorage API](https://www.electronjs.org/docs/latest/api/safe-sto
 
 Windows Phase 4 passed clean `npm ci` with unchanged lockfile hash, `npm ls --all`, type checks, 186 unit tests in 23 files, the full build, all 12 offline suites and all 14 full suites including news and weather. Both audits still report findings listed in [ROADMAP.md](ROADMAP.md). The Phase 3 packaging results and Phase 2C Linux results apply to their respective revisions. Repeat on the final candidate.
 
+## Phase 5 release candidate
+
+The family identifier in `package.json` is `family-v1.0.3`. Check it in Settings → General, `app:getInfo` and companion health. Keep upstream SemVer 0.8.0 for Electron Builder and updater comparisons. Unsigned Windows artifacts use upstream filenames and are for verification only. Do not publish them to the upstream update channel.
+
+Windows passed clean npm 11.21.3 installation with an unchanged lockfile, dependency tree validation, type checks, all 191 unit tests across 24 files, full build, 12 offline and 14 full E2E suites. The loopback renderer displayed the family label. A navigation regression test identified that Chromium can commit about:blank without cancellable navigation events. The dashboard now recovers after that commit and rejects IPC from unexpected documents. The corrected smoke test passed cancellation, recovery, reload, popup denial and pinch checks.
+
+The full audit reports 0 critical, 1 high and 12 moderate package findings. Omitting development dependencies reports 0 critical, 0 high and 7 moderate. The high tar finding remains in build tooling. Use trusted, locked inputs on isolated builders. Five additional moderate packaging findings involve Electron Builder, app-builder-lib, dmg-builder, electron-builder-squirrel-windows and @electron/universal. Keep the runtime findings described in Phase 4 under review. Docker includes build dependencies, so the omit-dev audit alone cannot establish image safety.
+
+Unsigned x64 NSIS and portable packaging passed with publishing, signing and resource editing disabled. The final win-unpacked smoke test verified the family identifier in both dashboard IPC and companion health, event persistence and authenticated companion RPC. Packaged SQLite and FFmpeg matched the installed SHA-256 digests. The packaged main, preload and renderer HTML matched the corrected build. The installers were generated without running them. Shell syntax and simulated Docker helper checks passed. Actual Linux execution of this revision remains pending.
+
+### Security review and release conditions
+
+- Renderer requests must come from the registered dashboard's main frame at the expected document. Keep context isolation, no Node integration and the restricted preload bridge. Test reload, navigation cancellation, popup denial and recovery from a blank page. Google authorization is the only system-browser launch. Do not connect live accounts during candidate testing.
+- The Node Bookworm image runs as root with `--no-sandbox` and `ELECTRON_DISABLE_SANDBOX=1`. Renderer preferences alone cannot restore OS sandboxing. A non-root user needs a writable home and profile, SQLite sidecar permissions, X11 access and compatible Chromium sandbox support on the NAS kernel and container security profile. Changing users in place risks a new blank profile or failed writes. Preserve the known layout pending a disposable non-root trial with synthetic data, namespace or setuid sandbox verification and repeated restarts. Never grant privileged mode, mount the Docker socket, weaken host security or recursively change production ownership to make a test pass.
+- Keep the current dependency tree for this image. `npm ci --omit=dev` would omit Electron and esbuild required by installation. Before trimming, test a separate runtime stage containing built assets, production modules, the entire verified Electron distribution, Linux SQLite binding, FFmpeg and shared libraries. Verify cold offline boot and three restarts before adoption.
+- Raw VNC has no password and listens on loopback inside the container. noVNC exposes interactive control without authentication over HTTP. The optional companion listens on all container interfaces and uses bearer tokens for RPC. An unpublished port can still be reachable from a shared Docker network. Keep untrusted containers off that network. Restrict host access to trusted clients including the Pi and intended phones. Check actual reachability from trusted and guest networks, IPv4 and IPv6 where enabled. Block public forwarding, tunnels and untrusted routes. Do not rely on a private IP alone. Treat the dashboard as physical access to the kiosk.
+- Require explicit acceptance of root execution, disabled sandbox and trusted-network operation. Stop release if the unauthenticated dashboard is accessible to untrusted clients or isolation cannot be verified. Protect backups as secrets, particularly when a Linux keyring is unavailable.
+
+### Candidate and final acceptance
+
+After approval and push, run in the separate test clone. Substitute the reviewed full commit for the placeholder. The detached checkout leaves local branches intact.
+
+```bash
+(
+  set -eu
+  expected='<APPROVED_PHASE_5_SHA>'
+  test -z "$(git status --porcelain)"
+  git fetch --no-tags origin maintenance/dependency-security
+  test "$(git rev-parse FETCH_HEAD)" = "$expected"
+  git checkout --detach "$expected"
+  bash docker/phase2c-test.sh build
+  bash docker/phase2c-test.sh offline
+)
+```
+
+The helper builds only committed files, verifies the full revision label and names the local image `openskylight:family-v1.0.3-rc-<first-12-SHA>`. Record the image ID. Require the offline success message after three restarts. The helper never updates a stack.
+
+1. Save the existing Portainer test stack privately. Verify the isolated mount, baseline image and test-only dashboard port. Back up the stopped synthetic profile. With approval change only the image in the existing stack and disable forced pulling. Keep restart policy `"no"`, Watchtower disabled, 512 MiB shared memory, Asia/Jerusalem and companion port unpublished.
+2. Check logs and version. Add and edit synthetic family members, events, chores and settings. Complete a chore, test keyboard, lists, navigation, dialogs, local photos and offline behavior. Restart through Portainer and verify records, settings, database integrity and reconnect. Test companion pairing and revocation only in an approved isolated environment.
+3. On the Pi use the test kiosk page temporarily and record the previous URL. Verify hidden cursor and toolbar, scaling, corners, typing, scrolling, tap targets, pinch prevention, sleep/wake and reconnect after restart. Restore the original kiosk URL. Test rollback to the saved baseline through Portainer. Retain the candidate and both backup sets.
+4. Record final test evidence and approvals. A simultaneous NAS and Pi power-loss test remains outstanding. Manual restart policy on the test stack does not demonstrate automatic recovery.
+
+### Production change window and rollback
+
+1. Require separate approval for integration, tagging, image promotion and deployment. Compare the approved Git tag, image revision and tested image ID. If integration changes the revision, rebuild and reverify it. Promote only the exact verified image to the family release name.
+2. Save the current production stack definition, image reference and immutable ID, environment, mounts, ports, restart policy and Pi configuration privately. Ensure the previous image is retained locally. Prevent automatic updates during the window.
+3. Stop only the production service through Portainer after approval. Confirm shutdown and no other writers. Copy the entire persistent directory including hidden files, WAL and SHM to protected storage outside the mount, preserving ownership and permissions. Verify the copy and SQLite integrity on an isolated restore with networking disabled. If verification fails, restart the unchanged baseline and stop the upgrade.
+4. Change only the image in the existing production stack, with forced pulling disabled. Preserve all production settings. Verify version, logs, existing records and settings, Pi control, companion availability where configured and restart persistence before ending maintenance. Never start two services on the same profile.
+5. If startup, data checks or kiosk access fail, stop the candidate. Keep a separate copy of the post-upgrade profile. Restore the saved image and stack settings. Use current data only if backward compatibility is confirmed. If restoration is necessary, obtain explicit approval for possible lost writes, restore the verified full backup into an empty directory with original permissions and point the stopped service at it. Start the baseline and repeat the acceptance checks. Preserve failed data for investigation.
+
 ## Local development
 
 Use NVM for Windows 1.2.2 with Node.js 22.24.0 x64 and npm 11.21.3. Check `nvm current`, `node -v`, `Get-Command npm,npm.cmd` and `npm.cmd -v`. With Node 22 active and its global prefix verified, install the selected CLI with `npm.cmd install --global npm@11.21.3` if necessary. Verify again in a fresh terminal before installing the workspace. Node 26 is outside this baseline.
@@ -199,7 +249,7 @@ Use the approved Git tag `family-vX.Y.Z` as the family release identifier. Carry
 ## Test and release sequence
 
 1. Complete local checks and feature acceptance tests. Record the approved revision and build a uniquely tagged candidate.
-2. After the isolation check and test approval, recreate only the test container. Inspect startup, migrations and logs. Validate the candidate on the actual touchscreen and an isolated companion. Record results.
+2. After the isolation check and test approval, update only the existing Portainer test stack. Inspect startup, migrations and logs. Validate the candidate on the actual touchscreen and an isolated companion. Record results.
 3. Obtain approval for merges and the family tag. Verify that the production revision matches the tested candidate. Repeat testing if the deployed content changes.
 4. Repeat isolation checks and obtain production approval. Record the previous image digest, stack settings and mounted data location privately. Retain the previous image and verify a consistent backup before upgrading.
 5. Deploy the approved image through Portainer with the existing production mount. Inspect logs and migrations. Run the regression checks and record the deployed revision, image, date and outcome.
