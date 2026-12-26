@@ -1,0 +1,296 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { DateTime } from 'luxon'
+import { openDatabase } from '../../src/main/db/client'
+import { shabbatPeriods } from '../../src/main/db/schema'
+import { createAuthService } from '../../src/main/services/authService'
+import { createSettingsService } from '../../src/main/services/settingsService'
+import { createObservanceController, nextInterval } from '../../src/main/services/shabbat/controller'
+import { createShabbatService } from '../../src/main/services/shabbat/schedule'
+import { createObservanceWeather } from '../../src/main/services/shabbat/weather'
+import { createWeatherService } from '../../src/main/services/weatherService'
+import { createIcsSync } from '../../src/main/sync/icsSync'
+import { createSyncManager } from '../../src/main/sync/scheduler'
+import { shabbatDefaults } from '../../src/shared/shabbat'
+import { calendar } from '../fixtures/shabbat/data'
+
+const zone = 'Asia/Jerusalem'
+const ms = (iso: string) => DateTime.fromISO(iso, { zone }).toMillis()
+const config = { ...shabbatDefaults, automaticRequested: true, before: 8, after: 11 }
+const hour = 3600000
+const handles: ReturnType<typeof openDatabase>[] = []
+afterEach(() => {
+  for (const h of handles.splice(0)) h.sqlite.close()
+  vi.unstubAllGlobals()
+})
+
+async function fixture(at = '2026-12-25T10:00', enabled = true) {
+  const h = openDatabase(':memory:')
+  handles.push(h)
+  const { db, sqlite } = h
+  const settings = createSettingsService(db)
+  const auth = createAuthService(settings)
+  settings.set({ shabbat: config, weather: { label: 'Test', lat: 32, lon: 35 }, temperatureUnit: 'c' })
+  let wall = ms(at)
+  let elapsed = 0
+  const clock = () => wall
+  const provider = vi.fn(async () => Response.json(calendar))
+  const service = createShabbatService(db, settings, provider, () => DateTime.now())
+  const schedule = await service.run({ action: 'validate', year: 2026, provider: 'hebcal' })
+  expect(schedule.periods.length).toBeGreaterThan(50)
+  const publish = vi.fn()
+  const boot = () => createObservanceController({
+    settings, auth, development: enabled, clock, monotonic: () => elapsed, publish,
+    find: (p, t, dismissed) => nextInterval(db, p, t, dismissed)
+  })
+  return { db, sqlite, auth, settings, boot, clock, provider, publish, service, schedule,
+    move(to: number) { elapsed += to - wall; wall = to },
+    jump(to: number) { wall = to } }
+}
+
+it.each([
+  ['2026-12-25', '2026-12-26', 'Friday to Saturday'],
+  ['2026-09-11', '2026-09-13', 'Rosh Hashanah'],
+  ['2026-05-21', '2026-05-23', 'Shavuot and Shabbat'],
+  ['2026-09-20', '2026-09-21', 'Yom Kippur'],
+  ['2026-03-27', '2026-03-28', 'Israeli spring DST'],
+  ['2026-10-23', '2026-10-24', 'weekend before Israeli autumn DST'],
+  ['2026-10-30', '2026-10-31', 'weekend after Israeli autumn DST']
+])('evaluates %s to %s continuously for %s', async (entry, exit) => {
+  const f = await fixture(entry + 'T10:00')
+  const c = f.boot()
+  const { interval } = c.evaluate()
+  const period = f.schedule.periods.find(p => p.entry === entry)!
+  expect(interval?.exit).toBe(exit)
+  expect(c.current().phase).toBe('ready')
+  const start = ms(period.start.selected!) - 8 * 60000
+  const end = ms(period.end.selected!) + 11 * 60000
+  f.move(start - 1)
+  expect(c.evaluate().phase).toBe('ready')
+  f.move(start)
+  expect(c.evaluate().phase).toBe('active')
+  for (const transition of period.transitions) {
+    f.move(ms(transition))
+    expect(c.evaluate().phase).toBe('active')
+  }
+  f.move(end - 1)
+  expect(c.evaluate().phase).toBe('active')
+  expect(f.publish.mock.calls.map(([s]) => s.phase)).toEqual(['ready', 'active'])
+  f.move(end)
+  expect(c.evaluate().phase).not.toBe('active')
+  expect(c.paused()).toBe(false)
+  expect(f.boot().evaluate().phase).not.toBe('active')
+  expect(f.provider).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['2025-04-11', '2025-04-13', 'Shabbat followed by Pesach'],
+  ['2027-09-29', '2027-10-02', 'three-day synthetic interval'],
+  ['2027-12-31', '2028-01-01', 'Gregorian year boundary']
+])('keeps %s through %s active across restart for %s', async (entry, exit) => {
+  const f = await fixture(entry + 'T19:00')
+  const row = f.db.select().from(shabbatPeriods).get()!
+  const stamp = (date: string, time: string) => DateTime.fromISO(date + time, { zone }).toISO({ suppressMilliseconds: true })!
+  const start = stamp(entry, 'T18:00')
+  const end = stamp(exit, 'T20:00')
+  row.period.start = start
+  row.period.end = end
+  row.resolution.start.selected = { at: start, source: 'hebcal' }
+  row.resolution.end.selected = { at: end, source: 'hebcal' }
+  f.db.insert(shabbatPeriods).values({ ...row, entry }).run()
+  expect(f.boot().evaluate().phase).toBe('active')
+  f.move(ms(exit + 'T12:00'))
+  expect(f.boot().evaluate().phase).toBe('active')
+  f.move(ms(exit + 'T20:11'))
+  expect(f.boot().evaluate().phase).not.toBe('active')
+})
+
+it('freezes the accepted interval through edits, loss of schedule, changed settings and restart', async () => {
+  const f = await fixture('2026-05-21T21:00')
+  const state = f.boot().evaluate()
+  expect(state.phase).toBe('active')
+  await f.service.run({ action: 'edit', entry: '2026-05-21', year: 2026, boundary: 'end', time: '17:00' })
+  f.settings.set({ shabbat: { ...config, after: 0, automaticRequested: false } })
+  f.sqlite.exec('DELETE FROM shabbat_overrides; DELETE FROM shabbat_periods')
+  f.move(ms('2026-05-23T17:30'))
+  const restarted = f.boot()
+  expect(restarted.evaluate()).toEqual(state)
+  f.move(ms(state.interval!.end!))
+  expect(restarted.evaluate().phase).toBe('disabled')
+})
+
+it('cannot activate via a preference, leftover snapshot or invalid clock outside the development gate', async () => {
+  const f = await fixture('2026-12-25T20:00', false)
+  f.settings.setRaw('internal.observance.v1', '{')
+  f.jump(NaN)
+  const c = f.boot()
+  expect(c.evaluate()).toEqual({ phase: 'disabled' })
+  expect(c.signal().aborted).toBe(false)
+  expect(f.publish).not.toHaveBeenCalled()
+})
+
+it('distinguishes missing coverage from an unresolved exit and requires an explicit PIN for release', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  f.sqlite.exec("UPDATE shabbat_periods SET resolution=json_remove(resolution,'$.end.selected') WHERE entry='2026-12-25'")
+  const c = f.boot()
+  expect(c.evaluate()).toMatchObject({ phase: 'hold', reason: 'exit' })
+  const signal = c.signal()
+  expect(signal.aborted).toBe(true)
+  expect(() => c.recover('1234')).toThrow()
+  f.auth.setPin('1234')
+  f.move(ms('2026-12-27T23:00'))
+  const restarted = f.boot()
+  expect(restarted.evaluate().phase).toBe('hold')
+  expect(() => restarted.recover('9876')).toThrow()
+  expect(restarted.recover('1234').phase).toBe('uncovered')
+  expect(restarted.signal().aborted).toBe(false)
+  expect(f.auth.isUnlocked()).toBe(false)
+})
+
+it.each([-4, 48])('holds on an unexpected %i hour jump until PIN reconciliation', async hours => {
+  const f = await fixture('2026-12-25T21:00')
+  f.auth.setPin('1234')
+  const c = f.boot()
+  const active = c.evaluate()
+  f.jump(f.clock() + hours * hour)
+  expect(c.evaluate()).toMatchObject({ phase: 'hold', reason: 'clock', interval: active.interval })
+  f.jump(ms('2026-12-26T12:00'))
+  const restored = f.boot()
+  expect(restored.evaluate().phase).toBe('hold')
+  expect(restored.recover('1234')).toEqual(active)
+})
+
+it('rejects an invalid post-outage clock and damaged snapshots', async () => {
+  const f = await fixture()
+  f.jump(0)
+  expect(f.boot().evaluate()).toMatchObject({ phase: 'hold', reason: 'clock' })
+  f.settings.setRaw('internal.observance.v1', '{')
+  expect(f.boot().evaluate()).toMatchObject({ phase: 'hold', reason: 'storage' })
+})
+
+it('retains an active checkpoint when the clock rolls back across restart', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  const active = f.boot().evaluate()
+  f.jump(ms('2026-12-24T10:00'))
+  expect(f.boot().evaluate()).toMatchObject({ phase: 'hold', reason: 'clock', interval: active.interval })
+})
+
+it('requires the current PIN when a cold boot appears to have crossed a frozen exit', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  f.auth.setPin('1234')
+  const active = f.boot().evaluate()
+  f.jump(ms('2026-12-27T10:00'))
+  expect(f.boot().evaluate()).toMatchObject({ phase: 'hold', reason: 'clock', interval: active.interval })
+  f.auth.setPin('5678')
+  const restarted = f.boot()
+  expect(restarted.evaluate().phase).toBe('hold')
+  expect(() => restarted.recover('1234')).toThrow()
+  expect(restarted.recover('5678').phase).toBe('uncovered')
+})
+
+it('does not pull a calendar when an in-flight outbox drain completes after entry', async () => {
+  const f = await fixture()
+  const controller = f.boot()
+  const ics = createIcsSync({ db: f.db, deviceTz: () => zone })
+  ics.addFeed({ url: 'https://example.invalid/feed', name: 'Fixture', color: '#123456' })
+  const pull = vi.spyOn(ics, 'pullFeed').mockResolvedValue(false)
+  const drain = vi.fn(async () => {
+    f.move(ms('2026-12-25T20:00'))
+    controller.evaluate()
+    return true
+  })
+  const sync = createSyncManager({ db: f.db, ics, auth: {} as never, google: {} as never,
+    outbox: { drain }, broadcast: vi.fn(), paused: () => controller.signal().aborted })
+  sync.syncNow()
+  await Promise.resolve()
+  expect(drain).toHaveBeenCalledOnce()
+  expect(pull).not.toHaveBeenCalled()
+  expect(sync.getStatus().state).toBe('idle')
+})
+
+it('interrupts pending reads and restores a fresh request signal after normal exit', async () => {
+  const f = await fixture()
+  const c = f.boot()
+  const before = c.signal()
+  expect(before.aborted).toBe(false)
+  f.move(ms('2026-12-25T21:00'))
+  expect(c.signal().aborted).toBe(true)
+  expect(before.aborted).toBe(true)
+  f.move(ms('2026-12-26T23:00'))
+  expect(c.signal().aborted).toBe(false)
+  expect(c.signal()).not.toBe(before)
+  expect(f.settings.getAll().shabbat).toEqual(config)
+})
+
+it('labels partial coverage and never serves an expired day or a different weather location', async () => {
+  const f = await fixture()
+  const c = f.boot()
+  c.evaluate()
+  const get = vi.fn(async () => ({
+    temperature: 17, code: 0, isDay: true, unit: 'c' as const, label: 'Test',
+    fetchedAt: new Date(f.clock()).toISOString(),
+    daily: [{ date: '2026-12-25', code: 0, high: 20, low: 14, precipProb: null }]
+  }))
+  const cache = createObservanceWeather(f.settings, { get, searchCity: vi.fn() }, c, f.clock)
+  await cache.prepare()
+  f.move(ms('2026-12-25T19:00'))
+  expect(await cache.get()).toMatchObject({ cached: { complete: false, validThrough: '2026-12-25' } })
+  f.settings.set({ weather: { label: 'Other', lat: 51, lon: 0 } })
+  expect(await cache.get()).toMatchObject({ label: 'Test' })
+  f.move(ms('2026-12-26T12:00'))
+  expect(await cache.get()).toBeNull()
+  expect(get).toHaveBeenCalledOnce()
+})
+
+it('keeps a local five-day snapshot for a multi-day observance despite outages and restart', async () => {
+  const f = await fixture('2026-05-21T11:00')
+  const c = f.boot()
+  c.evaluate()
+  const weather = createWeatherService(f.settings)
+  const data = {
+    code: 1, temperature: 26, isDay: true, unit: 'c' as const, label: 'Test',
+    fetchedAt: new Date(f.clock()).toISOString(),
+    daily: [21, 22, 23, 24, 25].map(day => ({ date: '2026-05-' + day, code: 1, high: 28, low: 20, precipProb: null }))
+  }
+  const get = vi.spyOn(weather, 'get').mockResolvedValueOnce(data).mockRejectedValue(new Error('offline'))
+  const cache = createObservanceWeather(f.settings, weather, c, f.clock)
+  await cache.prepare()
+  f.move(f.clock() + hour)
+  await cache.prepare()
+  f.move(ms('2026-05-22T12:00'))
+  const restart = f.boot()
+  expect(restart.evaluate().phase).toBe('active')
+  const stored = createObservanceWeather(f.settings, weather, restart, f.clock)
+  await stored.prepare()
+  const result = await stored.get()
+  expect(result).toMatchObject({ temperature: 26, cached: { complete: true, timezone: zone, validThrough: '2026-05-25' } })
+  expect(result?.daily[0].date).toBe('2026-05-22')
+  expect(get).toHaveBeenCalledTimes(2)
+  f.move(ms('2026-05-24T08:00'))
+  await expect(stored.get()).rejects.toThrow('offline')
+})
+
+it('does not request a missing forecast or run calendar sync while active, then resumes', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  const c = f.boot()
+  const get = vi.fn()
+  const cache = createObservanceWeather(f.settings, { get, searchCity: vi.fn() }, c, f.clock)
+  expect(await cache.get()).toBeNull()
+  expect(get).not.toHaveBeenCalled()
+  const ics = createIcsSync({ db: f.db, deviceTz: () => zone, signal: c.signal })
+  const feed = ics.addFeed({ url: 'https://example.invalid/test.ics', name: 'Fixture', color: '#123456' })
+  const request = vi.fn(async () => new Response(null, { status: 304 }))
+  vi.stubGlobal('fetch', request)
+  const drain = vi.fn(async () => false)
+  const sync = createSyncManager({
+    db: f.db, ics, auth: {} as never, google: {} as never, outbox: { drain },
+    broadcast: vi.fn(), paused: () => c.signal().aborted
+  })
+  sync.syncNow()
+  expect(await ics.pullFeed(feed)).toBe(false)
+  expect(drain).not.toHaveBeenCalled()
+  expect(request).not.toHaveBeenCalled()
+  f.move(ms('2026-12-26T22:00'))
+  sync.syncNow()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+  expect(drain).toHaveBeenCalledOnce()
+})

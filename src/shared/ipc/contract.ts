@@ -39,6 +39,8 @@ export type IpcContract = {
   'app:installUpdate': { req: void; res: void }
 
   'settings:getAll': { req: void; res: AppSettings }
+  'settings:observance': { req: void; res: import('../shabbat').ObservanceState }
+  'settings:recoverObservance': { req: { pin: string }; res: import('../shabbat').ObservanceState }
   'settings:shabbat': { req: import('../shabbat').ShabbatRequest; res: import('../shabbat').ScheduleView }
   'settings:set': { req: { patch: Partial<AppSettings> }; res: AppSettings }
 
@@ -165,6 +167,7 @@ export type IpcContract = {
       label: string
       daily: { date: string; code: number; high: number; low: number; precipProb: number | null }[]
       fetchedAt: string
+      cached?: { timezone: string; validThrough: string; complete: boolean }
     } | null
   }
   'weather:searchCity': { req: { query: string }; res: { label: string; lat: number; lon: number }[] }

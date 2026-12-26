@@ -1,7 +1,9 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { strict as assert } from 'node:assert'
-import { launchApp, newUserData, cleanupUserData } from './e2e-lib.mjs'
+import { launchApp, newUserData, cleanupUserData, waitForBoot } from './e2e-lib.mjs'
+import Database from 'better-sqlite3'
+import { DateTime } from 'luxon'
 
 const userData = newUserData('osl-shabbat-')
 const calendar = JSON.parse(readFileSync('tests/fixtures/shabbat/hebcal-2026.json', 'utf8'))
@@ -80,9 +82,54 @@ async function check(restart) {
   }
 }
 
+async function checkRecovery() {
+  // Simulate a power interruption by seeding only the disposable profile while Electron is closed.
+  const now = DateTime.now().setZone('Asia/Jerusalem')
+  const start = now.minus({ days: 1 }).set({ hour: 17, minute: 0 }).startOf('minute')
+  const end = now.plus({ days: 1 }).set({ hour: 19, minute: 0 }).startOf('minute')
+  const active = {
+    entry: start.toISODate(), exit: end.toISODate(), tzid: now.zoneName,
+    start: start.toISO(), end: end.toISO(), before: 5, after: 5
+  }
+  const db = new Database(join(userData, 'openskylight.db'), { fileMustExist: true })
+  try {
+    db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)')
+      .run('internal.observance.v1', JSON.stringify({ at: now.toMillis(), active }))
+  } finally {
+    db.close()
+  }
+  const { app, page } = await launchApp({ userData, env: { OSL_OBSERVANCE_TEST: '1' } })
+  try {
+    const invoke = (channel, payload) => page.evaluate(([name, arg]) => window.osl.invoke(name, arg), [channel, payload])
+    const initial = await invoke('settings:observance')
+    assert.deepEqual(initial.data, { phase: 'active', interval: active })
+    await page.reload()
+    await waitForBoot(page)
+    assert.deepEqual(await invoke('settings:observance'), initial)
+    await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume') })
+    assert.deepEqual(await invoke('settings:observance'), initial)
+    await app.evaluate(() => {
+      globalThis.providerCalls = 0
+      globalThis.fetch = async () => { globalThis.providerCalls++; throw new Error('offline') }
+    })
+    for (const provider of ['hebcal', 'ksym']) {
+      const result = await invoke('settings:shabbat', { action: 'validate', year: 2026, provider })
+      assert.equal(result.error.code, 'LOCKED')
+    }
+    assert.equal(await app.evaluate(() => globalThis.providerCalls), 0)
+    assert.equal((await invoke('auth:setPin', { pin: '1234' })).ok, true)
+    assert.equal((await invoke('settings:recoverObservance', { pin: '4321' })).ok, false)
+    assert.equal((await invoke('settings:recoverObservance', { pin: '1234' })).data.phase, 'disabled')
+    console.log('Frozen startup, renderer reload, resume, provider gate and PIN recovery passed')
+  } finally {
+    await app.close()
+  }
+}
+
 try {
   await check(false)
   await check(true)
+  await checkRecovery()
   console.log('Shabbat settings, provider comparison, CSV, restart and independent reset passed')
 } finally {
   cleanupUserData(userData)

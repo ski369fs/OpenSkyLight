@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { PinDialog } from '../../components/PinDialog'
 import { shabbatConfig, type BoundaryView, type ScheduleView, type ShabbatConfig, type ShabbatRequest } from '@shared/shabbat'
 import { ipcInvoke } from '../../api/client'
 import { useSettings, useSettingsMutation } from '../../api/hooks'
@@ -65,6 +67,11 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
 }
 
 export function ShabbatTab() {
+  const { data: state } = useQuery({
+    queryKey: ['observance'], queryFn: () => ipcInvoke('settings:observance', undefined)
+  })
+  const [recover, setRecover] = useState(false)
+  const [pinError, setPinError] = useState('')
   const { data } = useSettings()
   const mutation = useSettingsMutation()
   const [view, setView] = useState<ScheduleView>()
@@ -98,13 +105,26 @@ export function ShabbatTab() {
   return <fieldset disabled={busy} className="min-w-0 space-y-4">
     <div className={row}>
       <div><strong>{config.geonameid === 282926 ? 'Modi’in' : config.geonameid} · {config.tzid} · {config.israel ? 'Israel' : 'Diaspora'}</strong>
-        <p>Preview only · Automatic activation is disabled</p></div>
+        <p>{state && state.phase !== 'disabled'
+          ? 'Isolated controller test · ' + state.phase + (state.reason ? ' · ' + state.reason : '')
+          : 'Preview only · Automatic activation is disabled'}</p></div>
       <div className={row}>
         <BigButton variant="ghost" disabled={year <= 2000} onClick={() => move(year - 1)}>Previous</BigButton>
         <strong>{year}</strong>
         <BigButton variant="ghost" disabled={year >= 2100} onClick={() => move(year + 1)}>Next</BigButton>
       </div>
     </div>
+    {(state?.phase === 'hold' || state?.phase === 'active') && <>
+      <BigButton variant="ghost" onClick={() => { setPinError(''); setRecover(true) }}>Administrator recovery</BigButton>
+      <PinDialog open={recover} title={state.reason === 'clock' || state.reason === 'storage'
+        ? 'Confirm clock and recheck schedule' : 'End this observance early'}
+        error={pinError} onClose={() => setRecover(false)} onSubmit={async pin => {
+          try {
+            await ipcInvoke('settings:recoverObservance', { pin })
+            setRecover(false)
+          } catch { setPinError('Recovery requires the current parent PIN') }
+        }} />
+    </>}
     {error && <p role="alert">{error}</p>}
     {view.warnings.map(w => <p key={w} className="font-bold text-ember-deep">{w}</p>)}
     {current && <div className={panel}>

@@ -131,6 +131,7 @@ export function WeatherTile({ tile, compact }: TileProps) {
   const { data: settings } = useSettings()
   const { data: weather } = useWeather()
   if (!settings?.weather) return <Placeholder>Set a location in Settings → General</Placeholder>
+  if (weather === null) return <Placeholder>Forecast unavailable</Placeholder>
   if (!weather) return <Placeholder>Loading forecast…</Placeholder>
   const Icon = weatherIcon(weather.code, weather.isDay)
   const showForecast = tile.w >= 3 && !compact
@@ -138,6 +139,7 @@ export function WeatherTile({ tile, compact }: TileProps) {
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex flex-1 items-center justify-center gap-3">
         <Icon size={compact ? 34 : 44} className="text-ember-deep" />
+        {weather.cached && <span>Cached</span>}
         <span className={`font-display ${compact ? 'text-4xl' : 'text-5xl'}`}>{weather.temperature}°</span>
       </div>
       {showForecast && (
@@ -147,7 +149,7 @@ export function WeatherTile({ tile, compact }: TileProps) {
             return (
               <span key={d.date} className="flex flex-col items-center gap-0.5">
                 <span className="text-[10px] font-extrabold text-ink-faint uppercase">
-                  {i === 0 ? 'Now' : DateTime.fromISO(d.date).toFormat('ccc')}
+                  {i === 0 ? (weather.cached ? 'Today' : 'Now') : DateTime.fromISO(d.date).toFormat('ccc')}
                 </span>
                 <DayIcon size={16} className="text-ember-deep" />
                 <span className="text-xs font-bold">{d.high}°</span>

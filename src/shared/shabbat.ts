@@ -41,6 +41,20 @@ export const shabbatRequest = z.discriminatedUnion('action', [
 ])
 export type ShabbatRequest = z.infer<typeof shabbatRequest>
 
+export interface ObservanceState {
+  phase: 'disabled' | 'uncovered' | 'ready' | 'active' | 'hold'
+  reason?: 'clock' | 'storage' | 'exit'
+  interval?: {
+    entry: string
+    exit: string
+    start: string
+    end: string | null
+    tzid: string
+    before: number
+    after: number
+  }
+}
+
 export interface BoundaryView {
   hebcal: string
   ksym?: string

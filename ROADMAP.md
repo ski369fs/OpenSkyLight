@@ -88,13 +88,19 @@ The final revision passed Windows and Linux CI, Synology offline verification wi
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
-Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. Phase 3 adds local schedule management for review. Automatic activation remains disabled.
+Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. Automatic activation remains unavailable in ordinary installations.
 
 ### Phase 3 — Schedule administration
 
 Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate a year explicitly, compare individual boundaries, review conflicts and preview CSV changes. Keep provider snapshots, grouped periods and date-specific edits separate from calendar events. Preserve validated KSYM times on failed retrieval and keep disputed exits blocked until resolved. Provisional five-minute activation and resume margins affect the preview only.
 
-Outstanding work includes full-year local comparison, permission review for recurring KSYM access, physical kiosk acceptance, offline recovery and separate approval for activation, touch controls, sound and notification suppression, weather caching and the display.
+[Phase 3 hosted CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52011111316) passed at `7ba8674ac85a9109fef7eb67a0ce90f2deabe9f7` on Windows and Linux, including 228 unit tests, all 13 offline suites and packaged smoke tests. The Windows dependency audit remains informational.
+
+### Phase 4 — Isolated controller review
+
+The main process evaluates grouped intervals before the first window opens in an explicitly isolated test profile. [Recovery and service coordination](DEPLOYMENT.md#isolated-observance-controller) cover frozen boundaries, clock faults, administrative recovery and cached forecasts. Production activation requires separate approval.
+
+Outstanding work includes the full printed year including Yom Kippur, permission review for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, touch controls, sound and notification suppression, optional live weather and the display.
 
 ### Calendar approval
 

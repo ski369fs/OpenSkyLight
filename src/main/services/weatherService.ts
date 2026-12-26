@@ -31,11 +31,11 @@ const CACHE_TTL_MS = 10 * 60 * 1000
 export function createWeatherService(settings: SettingsService) {
   let cache: { key: string; data: WeatherDto; atMs: number } | null = null
 
-  async function get(): Promise<WeatherDto | null> {
+  async function get(signal?: AbortSignal, timezone = 'auto'): Promise<WeatherDto | null> {
     const s = settings.getAll()
     if (!s.weather) return null
     const unit = s.temperatureUnit
-    const key = `${s.weather.lat},${s.weather.lon},${unit}`
+    const key = `${s.weather.lat},${s.weather.lon},${unit},${timezone}`
     if (cache && cache.key === key && Date.now() - cache.atMs < CACHE_TTL_MS) return cache.data
 
     const url =
@@ -44,8 +44,8 @@ export function createWeatherService(settings: SettingsService) {
       '&current=temperature_2m,weather_code,is_day' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
       `&temperature_unit=${unit === 'f' ? 'fahrenheit' : 'celsius'}` +
-      '&timezone=auto&forecast_days=5'
-    const res = await fetch(url)
+      '&timezone=' + encodeURIComponent(timezone) + '&forecast_days=5'
+    const res = await fetch(url, { signal })
     if (!res.ok) {
       // serve stale data over an error if we have any
       if (cache && cache.key === key) return cache.data

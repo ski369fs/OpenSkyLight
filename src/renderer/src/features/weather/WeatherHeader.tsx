@@ -42,6 +42,7 @@ export function WeatherButton() {
         aria-label="Weather forecast"
       >
         <Icon size={34} className="text-ember-deep" />
+        {weather.cached && <span>Cached</span>}
         <span className="font-display text-3xl leading-none">{weather.temperature}°</span>
         {/* hidden on narrow displays — the tap-for-forecast dialog still has all 5 days */}
         {weather.daily.length > 1 && (
@@ -84,7 +85,8 @@ export function WeatherButton() {
           })}
         </div>
         <p className="mt-4 text-center text-sm font-semibold text-ink-faint">
-          Updated {DateTime.fromISO(weather.fetchedAt).toRelative()} · change location in Settings
+          {weather.cached ? 'Cached through ' + weather.cached.validThrough + ' · retrieved ' : 'Updated '}
+          {DateTime.fromISO(weather.fetchedAt).toRelative()} · change location in Settings
         </p>
       </Dialog>
     </>

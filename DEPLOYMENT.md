@@ -16,6 +16,25 @@ Development only. Use an isolated profile and back up its database before openin
 
 After building, run `npm run e2e:offline` for all 13 suites including the isolated fixture-based Shabbat test. Run `node scripts/e2e-shabbat.mjs` to repeat it alone. The test uses a temporary profile and save path, restarts Electron and writes review screenshots to ignored `shots/`. The Docker verification helper now expects schema version 2 for this branch. Keep using the matching helper from each released revision for older images.
 
+## Isolated observance controller
+
+Phase 4 is for synthetic tests only. Run `node scripts/e2e-shabbat.mjs` after building. The harness uses a fresh temporary profile, seeds a frozen interval while Electron is closed and checks recovery, renderer reload, simulated resume, provider blocking and PIN validation. Never point this test at a user profile. An unpackaged build, explicit `OSL_OBSERVANCE_TEST=1` and an explicit `OSL_USER_DATA` directly under the system temporary directory named `osl-shabbat-` followed by letters or digits are all required. Never add these test flags to production or the standard development task.
+
+The saved automatic preference alone cannot activate the controller. In the isolated profile, configure a parent PIN before requesting activation. The main process reads local schedules on startup, rechecks on resume and targets the next effective boundary with a 30-second maximum recheck interval. Margins apply once. A missing schedule reports uncovered. An unresolved exit at entry holds indefinitely. A frozen interval survives preference changes, missing provider data and restarts.
+
+The existing SQLite settings table holds private controller and weather records under `internal.observance.v1` and `internal.observance.weather.v1`. No new migration is required. A clock outside 2025–2100, a rollback beyond the saved checkpoint tolerance or wall time diverging from elapsed time by more than one minute triggers a hold. A restart cannot prove that a plausible wall clock is correct. Verify time synchronization and real power-loss behavior before release.
+
+If a cold boot appears to have crossed the frozen exit, the controller holds for clock confirmation. For recovery in an isolated profile, verify the local date, timezone and authoritative exit first. Open Settings → Shabbat & Yom Tov → Administrator recovery. Enter the current parent PIN again. A clock or storage hold rechecks the schedule. An active period or unresolved exit requires a separate explicit decision to end the period early. Recovery rejects missing or incorrect PINs. There is no ordinary dismiss action. This phase does not block touchscreen input.
+
+| Service | During an active interval or safety hold |
+|---|---|
+| Hebcal and KSYM | Reject validation and cancel pending reads. Recurring KSYM access stays disabled. |
+| Google and ICS | Pause scheduled and manual pulls, new outbox work and new connection flows. Cancel calendar reads. Previously submitted writes may complete. Resume on normal sync cadence without changing preferences. |
+| Open-Meteo | Prepare the five-day forecast in the preceding 24 hours, at most once per 30 minutes per unchanged profile while running. Keep valid results during outages. Show cached data only for matching coordinates, units, timezone and covered dates. Future live opt-in requires separate approval. |
+| News | Existing RSS polling remains unchanged. Pause tile refreshes when the dedicated display is introduced. |
+| Alarms and notifications | Existing Web Audio timers and toast behavior remain unchanged. Future suppression should preserve timer state and avoid replaying expired alerts. |
+| Screensaver, sleep and kiosk | Existing idle checks, sleep schedule, display power, fullscreen and reconnection remain unchanged. Future display ownership should yield to the observance and reevaluate user preferences on exit. |
+
 ## Production record — family-v1.0.4
 
 The family confirmed production deployment on 26 December 2026. The [hosted run](https://github.com/ski369fs/OpenSkyLight/actions/runs/51974061859) tested the same source revision.

@@ -18,6 +18,7 @@ export interface SyncStatus {
 
 export function createSyncManager(deps: {
   db: AppDb
+  paused?: () => boolean
   auth: GoogleAuth
   google: GoogleSync
   outbox: OutboxWorker
@@ -39,7 +40,7 @@ export function createSyncManager(deps: {
   }
 
   async function tick(opts: { ics: boolean }): Promise<void> {
-    if (running) return
+    if (running || deps.paused?.()) return
     running = true
     let anyChange = false
     let anyError: string | null = null
@@ -59,9 +60,11 @@ export function createSyncManager(deps: {
         .where(and(eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
         .all()
       for (const cal of googleCals) {
+        if (deps.paused?.()) return
         try {
           anyChange = (await google.pullCalendar(cal)) || anyChange
         } catch (err) {
+          if (deps.paused?.()) return
           const message = err instanceof Error ? err.message : 'sync failed'
           anyError = message
           db.update(calendars).set({ syncError: message }).where(eq(calendars.id, cal.id)).run()
@@ -79,9 +82,11 @@ export function createSyncManager(deps: {
           .where(and(eq(calendars.provider, 'ics'), isNull(calendars.deletedAt)))
           .all()
         for (const cal of icsCals) {
+          if (deps.paused?.()) return
           try {
             anyChange = (await ics.pullFeed(cal)) || anyChange
           } catch (err) {
+            if (deps.paused?.()) return
             const message = err instanceof Error ? err.message : 'feed failed'
             anyError = message
             db.update(calendars).set({ syncError: message }).where(eq(calendars.id, cal.id)).run()

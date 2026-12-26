@@ -336,6 +336,10 @@ export function usePushInvalidation(): void {
         void queryClient.invalidateQueries({ queryKey: ['balances'] })
       }
     })
+    const offObservance = window.osl.on('push:observance', () => {
+      void queryClient.invalidateQueries({ queryKey: ['weather'] })
+      void queryClient.invalidateQueries({ queryKey: ['observance'] })
+    })
     const offStatus = window.osl.on('push:syncStatus', () => {
       void queryClient.invalidateQueries({ queryKey: ['syncStatus'] })
     })
@@ -346,6 +350,7 @@ export function usePushInvalidation(): void {
     return () => {
       offData()
       offStatus()
+      offObservance()
       offConflict()
     }
   }, [queryClient, pushToast])

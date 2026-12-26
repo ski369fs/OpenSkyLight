@@ -37,7 +37,14 @@ function b64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export function createGoogleAuth(db: AppDb, settings: SettingsService) {
+export function createGoogleAuth(db: AppDb, settings: SettingsService, paused = () => false) {
+  function guardTransport(client: OAuth2Client) {
+    // Gaxios re-enters the adapter on retries, including token refresh requests.
+    client.transporter.defaults.adapter = async (options, send) => {
+      if (paused()) throw invalid('Calendar connection paused')
+      return send(options)
+    }
+  }
   let connectInFlight = false
 
   function getCredentials(): { clientId: string; clientSecret: string } | null {
@@ -79,12 +86,14 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService) {
 
   /** Loopback OAuth flow: opens the system browser, waits for the redirect. */
   async function connect(): Promise<{ email: string }> {
+    if (paused()) throw invalid('Calendar connection paused')
     const creds = getCredentials()
     if (!creds) throw new AppError('NOT_CONFIGURED', 'Enter your Google OAuth client ID and secret first')
     if (connectInFlight) throw new AppError('BUSY', 'A Google sign-in is already in progress')
     connectInFlight = true
     try {
       const code = await waitForAuthCode(creds)
+      if (paused()) throw invalid('Calendar connection paused')
       const account = await exchangeAndStore(creds, code.code, code.redirectUri, code.verifier)
       return { email: account.email }
     } finally {
@@ -146,7 +155,7 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService) {
           code_challenge_method: CodeChallengeMethod.S256,
           code_challenge: challenge
         })
-        if (!isGoogleAuthorizationUrl(authUrl)) {
+        if (paused() || !isGoogleAuthorizationUrl(authUrl)) {
           cleanup()
           reject(new AppError('AUTH_DENIED', 'Unexpected Google sign-in address'))
           return
@@ -170,9 +179,11 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService) {
     verifier: string
   ): Promise<{ id: string; email: string }> {
     const client = new OAuth2Client({ clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri })
+    guardTransport(client)
     const { tokens } = await client.getToken({ code, codeVerifier: verifier, redirect_uri: redirectUri })
     if (!tokens.refresh_token) throw new AppError('NO_REFRESH_TOKEN', 'Google did not return a refresh token')
 
+    if (paused()) throw invalid('Calendar connection paused')
     const userinfo = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${tokens.access_token}` }
     })
@@ -214,6 +225,7 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService) {
       throw new AppError('REAUTH_REQUIRED', TOKEN_LOST_MSG)
     }
     const client = new OAuth2Client({ clientId: creds.clientId, clientSecret: creds.clientSecret })
+    guardTransport(client)
     client.setCredentials({ refresh_token: refreshToken })
     return client
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, like } from 'drizzle-orm'
 import { DateTime } from 'luxon'
-import type { BoundaryView, ScheduleView, ShabbatRequest } from '@shared/shabbat'
+import type { BoundaryView, ScheduleView, ShabbatRequest, ShabbatConfig } from '@shared/shabbat'
 import type { AppDb } from '../../db/client'
 import { shabbatOverrides as overrides, shabbatPeriods as periods, shabbatPublications as publications } from '../../db/schema'
 import { invalid } from '../errors'
@@ -13,6 +13,15 @@ import { compare } from './resolve'
 
 type Provider = 'hebcal' | 'ksym'
 
+export function scheduleScope({ geonameid, tzid, israel, candleMinutes, havdalahMinutes, elevation }: ShabbatConfig) {
+  return JSON.stringify([geonameid, tzid, israel, candleMinutes, havdalahMinutes, elevation])
+}
+
+export function effectiveTime(selected: string, key: Boundary, profile: ShabbatConfig) {
+  return DateTime.fromISO(selected, { zone: profile.tzid })
+    .plus({ minutes: key === 'start' ? -profile.before : profile.after }).toISO({ suppressMilliseconds: true })
+}
+
 export function createShabbatService(db: AppDb, settings: SettingsService,
   request: Parameters<typeof readHebcalPublication>[0] = (url, init) => fetch(url, init),
   now = () => DateTime.now()) {
@@ -21,8 +30,8 @@ export function createShabbatService(db: AppDb, settings: SettingsService,
 
   async function run(req: ShabbatRequest): Promise<ScheduleView> {
     const profile = settings.getAll().shabbat
-    const { geonameid, tzid, israel, candleMinutes, havdalahMinutes, elevation } = profile
-    const scope = JSON.stringify([geonameid, tzid, israel, candleMinutes, havdalahMinutes, elevation])
+    const { tzid } = profile
+    const scope = scheduleScope(profile)
     const local = now().setZone(tzid)
     const year = req.year ?? local.year
     const prefix = year + '-%'
@@ -56,8 +65,7 @@ export function createShabbatService(db: AppDb, settings: SettingsService,
           const cached = resolution.cache.times[key]
           const edit = saved.find(e => e.entry === entry && e.boundary === key)
           const selected = edit?.instant ?? report.selected?.at
-          const effective = selected ? DateTime.fromISO(selected, { zone: tzid })
-            .plus({ minutes: key === 'start' ? -profile.before : profile.after }).toISO({ suppressMilliseconds: true })! : undefined
+          const effective = selected ? effectiveTime(selected, key, profile) ?? undefined : undefined
           return {
             hebcal: report.hebcal, ksym: cached?.at, publishedAt: cached?.publishedAt,
             selected, source: edit?.source ?? (cached && report.selected && status.ksym.error ? 'cached-ksym' : report.selected?.source), effective,

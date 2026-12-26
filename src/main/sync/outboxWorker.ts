@@ -16,6 +16,7 @@ type EventRow = typeof events.$inferSelect
 export function createOutboxWorker(deps: {
   db: AppDb
   sync: GoogleSync
+  paused?: () => boolean
   onConflict: (title: string) => void
 }) {
   const { db, sync } = deps
@@ -134,6 +135,7 @@ export function createOutboxWorker(deps: {
       dirtyRows.sort((a, b) => Number(a.recurringEventId !== null) - Number(b.recurringEventId !== null))
 
       for (const row of dirtyRows) {
+        if (deps.paused?.()) return pushedAny
         const retry = retries.get(row.id)
         if (retry && retry.nextAtMs > nowMs) continue
         try {
@@ -142,6 +144,7 @@ export function createOutboxWorker(deps: {
         } catch (err) {
           const status = httpStatus(err)
           if (status === 412) {
+            if (deps.paused?.()) return pushedAny
             await resolveConflict(cal, row).catch(() => undefined)
             pushedAny = true
           } else {

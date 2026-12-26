@@ -1,10 +1,13 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, powerMonitor } from 'electron'
 import { familyVersion } from '../../package.json'
-import { join } from 'path'
+import { basename, dirname, join, resolve } from 'path'
+import { tmpdir } from 'node:os'
 import { DateTime } from 'luxon'
 import { openDatabase } from './db/client'
 import { createSettingsService } from './services/settingsService'
 import { createShabbatService } from './services/shabbat/schedule'
+import { createObservanceController, nextInterval } from './services/shabbat/controller'
+import { createObservanceWeather } from './services/shabbat/weather'
 import { createPeopleService } from './services/peopleService'
 import { createCalendarService } from './services/calendarService'
 import { createEventService } from './services/eventService'
@@ -58,20 +61,52 @@ if (!gotLock) {
     const deviceTz = (): string => DateTime.local().zoneName ?? 'UTC'
 
     const settings = createSettingsService(db)
+    const auth = createAuthService(settings)
+    const profile = resolve(app.getPath('userData'))
+    const development = !app.isPackaged && process.env.OSL_OBSERVANCE_TEST === '1' &&
+      !!process.env.OSL_USER_DATA && dirname(profile) === resolve(tmpdir()) &&
+      /^osl-shabbat-[a-zA-Z0-9]+$/.test(basename(profile))
+    const observance = createObservanceController({
+      settings, auth, development,
+      find: (config, ms, dismissed) => nextInterval(db, config, ms, dismissed),
+      publish: state => broadcast('push:observance', state)
+    })
+    const weather = createWeatherService(settings)
+    const forecast = createObservanceWeather(settings, weather, observance)
+    const paused = () => observance.signal().aborted
+    if (development) {
+      let timer: NodeJS.Timeout
+      const evaluate = () => {
+        clearTimeout(timer)
+        const { phase, interval } = observance.evaluate()
+        const target = phase === 'ready' ? interval?.start : phase === 'active' ? interval?.end : null
+        const remaining = target ? Date.parse(target) - Date.now() : 30_000
+        timer = setTimeout(evaluate, Math.max(1, Math.min(remaining, 30_000)))
+        void forecast.prepare().catch(() => console.warn('Unable to prepare observance weather'))
+      }
+      evaluate()
+      powerMonitor.on('resume', evaluate)
+      app.on('will-quit', () => {
+        clearTimeout(timer)
+        powerMonitor.off('resume', evaluate)
+      })
+    }
     const kiosk = createKiosk({ settings, broadcast })
     const updater = createUpdater({ broadcast })
     const cameraService = createCameraService(settings)
     app.on('will-quit', () => cameraService.shutdown())
     const choresService = createChoresService(db, deviceTz)
-    const googleAuth = createGoogleAuth(db, settings)
-    const googleSync = createGoogleSync({ db, auth: googleAuth, deviceTz })
+    const googleAuth = createGoogleAuth(db, settings, paused)
+    const googleSync = createGoogleSync({ db, auth: googleAuth, deviceTz, signal: development ? observance.signal : undefined })
     const outbox = createOutboxWorker({
       db,
       sync: googleSync,
+      paused,
       onConflict: (title) => broadcast('push:syncConflict', { title })
     })
-    const icsSync = createIcsSync({ db, deviceTz })
+    const icsSync = createIcsSync({ db, deviceTz, signal: observance.signal })
     const syncManager = createSyncManager({
+      paused,
       db,
       auth: googleAuth,
       google: googleSync,
@@ -101,9 +136,14 @@ if (!gotLock) {
       googleSync,
       icsSync,
       syncManager,
-      weather: createWeatherService(settings),
-      shabbat: createShabbatService(db, settings),
-      auth: createAuthService(settings),
+      weather: { ...weather, get: forecast.get },
+      observance,
+      shabbat: createShabbatService(db, settings, (url, init) => {
+        const signal = observance.signal()
+        signal.throwIfAborted()
+        return fetch(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal })
+      }),
+      auth,
       chores: choresService,
       rewards: createRewardsService(db, choresService),
       lists: createListsService(db),

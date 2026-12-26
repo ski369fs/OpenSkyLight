@@ -8,7 +8,7 @@ import { isoUtc } from '@shared/dates'
 
 type CalendarRow = typeof calendars.$inferSelect
 
-export function createIcsSync(deps: { db: AppDb; deviceTz: () => string }) {
+export function createIcsSync(deps: { db: AppDb; deviceTz: () => string; signal?: () => AbortSignal }) {
   const { db } = deps
 
   function addFeed(input: { url: string; name: string; color: string }): CalendarRow {
@@ -35,7 +35,9 @@ export function createIcsSync(deps: { db: AppDb; deviceTz: () => string }) {
     if (cal.icsEtag) headers['If-None-Match'] = cal.icsEtag
     if (cal.icsLastModified) headers['If-Modified-Since'] = cal.icsLastModified
 
-    const res = await fetch(cal.icsUrl, { headers })
+    const signal = deps.signal?.()
+    if (signal?.aborted) return false
+    const res = await fetch(cal.icsUrl, { headers, signal })
     if (res.status === 304) {
       db.update(calendars).set({ lastSyncedAt: isoUtc(DateTime.utc()), syncError: null }).where(eq(calendars.id, cal.id)).run()
       return false

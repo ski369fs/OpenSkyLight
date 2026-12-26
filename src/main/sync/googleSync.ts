@@ -28,10 +28,11 @@ export function httpStatus(err: unknown): number | null {
   return null
 }
 
-export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: () => string }) {
+export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: () => string; signal?: () => AbortSignal }) {
   const { db, auth } = deps
 
   function api(accountId: string): calendar_v3.Calendar {
+    deps.signal?.().throwIfAborted()
     // cast: @googleapis/calendar bundles its own google-auth-library typings,
     // which are structurally identical but nominally incompatible
     const client = auth.getAuthedClient(accountId) as unknown as calendar_v3.Options['auth']
@@ -39,7 +40,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
   }
 
   async function listRemoteCalendars(accountId: string): Promise<RemoteCalendarInfo[]> {
-    const res = await api(accountId).calendarList.list({ maxResults: 250 })
+    const res = await api(accountId).calendarList.list({ maxResults: 250 }, { signal: deps.signal?.() })
     const existing = db
       .select()
       .from(calendars)
@@ -112,6 +113,8 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
     let nextSyncToken: string | undefined
     try {
       do {
+        const signal = deps.signal?.()
+        if (signal?.aborted) return false
         const res = await client.events.list({
           calendarId: cal.googleCalendarId,
           singleEvents: false,
@@ -120,13 +123,14 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
           ...(cal.syncToken
             ? { syncToken: cal.syncToken }
             : { timeMin: DateTime.utc().minus({ years: 1 }).toISO() })
-        })
+        }, { signal })
         items.push(...((res.data.items ?? []) as GEventItem[]))
         pageToken = res.data.nextPageToken ?? undefined
         if (res.data.nextSyncToken) nextSyncToken = res.data.nextSyncToken
       } while (pageToken)
     } catch (err) {
       if (httpStatus(err) === 410) {
+        if (deps.signal?.().aborted) return false
         // sync token expired — full resync
         db.update(calendars).set({ syncToken: null }).where(eq(calendars.id, cal.id)).run()
         return pullCalendar({ ...cal, syncToken: null })

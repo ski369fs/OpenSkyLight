@@ -10,6 +10,7 @@ import * as s from '@shared/ipc/schemas'
 import { AppError } from '../services/errors'
 import type { SettingsService } from '../services/settingsService'
 import type { createShabbatService } from '../services/shabbat/schedule'
+import type { ObservanceController } from '../services/shabbat/controller'
 import { shabbatRequest } from '@shared/shabbat'
 import type { PeopleService } from '../services/peopleService'
 import type { CalendarService } from '../services/calendarService'
@@ -35,6 +36,7 @@ import type { CompanionServer } from '../companion/companionServer'
 export interface Services {
   settings: SettingsService
   shabbat: ReturnType<typeof createShabbatService>
+  observance: ObservanceController
   people: PeopleService
   calendars: CalendarService
   events: EventService
@@ -195,8 +197,14 @@ export function buildChannelTable(services: Services): ChannelTable {
   }))
   handle('app:installUpdate', null, () => services.updater.quitAndInstall())
 
+  handle('settings:observance', null, () => services.observance.evaluate())
+  handle('settings:recoverObservance', s.pinVerifySchema, req => services.observance.recover(req.pin))
   handle('settings:shabbat', shabbatRequest, async req => {
+    if (req.action === 'validate' && services.observance.signal().aborted) {
+      throw new AppError('LOCKED', 'Calendar requests paused during observance')
+    }
     const result = await services.shabbat.run(req)
+    services.observance.evaluate()
     if (result.csv) {
       const save = await dialog.showSaveDialog({
         defaultPath: 'observances-' + result.year + '.csv',
@@ -217,6 +225,7 @@ export function buildChannelTable(services: Services): ChannelTable {
   })
   handle('settings:set', s.settingsPatchSchema, (req) => {
     const result = services.settings.set(req.patch)
+    if (req.patch.shabbat) services.observance.evaluate()
     if (req.patch.launchOnStartup !== undefined) services.kiosk.setLaunchOnStartup(req.patch.launchOnStartup)
     if (req.patch.companion !== undefined) services.companion.applySettings()
     return result
@@ -317,7 +326,10 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('camera:stop', s.cameraSessionSchema, (req) => services.camera.stop(req.sessionId))
 
   handle('weather:get', null, () => services.weather.get())
-  handle('weather:searchCity', s.citySearchSchema, (req) => services.weather.searchCity(req.query))
+  handle('weather:searchCity', s.citySearchSchema, (req) => {
+    if (services.observance.signal().aborted) throw new AppError('LOCKED', 'Weather search paused during observance')
+    return services.weather.searchCity(req.query)
+  })
 
   handle('screensaver:pickFolder', null, () => services.kiosk.pickFolder())
   handle('screensaver:listPhotos', null, () => services.kiosk.listPhotos())
