@@ -8,6 +8,7 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -103,8 +104,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a npm run e2e:packaged
 
-      - name: End-to-end tests (non-blocking until first verified green on Linux)
-        continue-on-error: true
+      - name: End-to-end tests (offline)
         run: xvfb-run -a npm run e2e:offline
 
       - name: Upload screenshots on failure
