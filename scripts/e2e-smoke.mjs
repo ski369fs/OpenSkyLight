@@ -4,7 +4,7 @@ import { _electron as electron } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { waitForBoot } from './e2e-lib.mjs'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,9 +13,37 @@ const electronPath = require('electron')
 const userData = mkdtempSync(join(tmpdir(), 'osl-smoke-'))
 mkdirSync('shots', { recursive: true })
 
+// Install the observer before the first document loads, in the disposable profile only.
+function observeZoom(contents) {
+  const setLimits = contents.setVisualZoomLevelLimits.bind(contents)
+  const calls = []
+  let documentId = 0
+  contents.on('did-navigate', () => { documentId++ })
+  contents.setVisualZoomLevelLimits = (...limits) => {
+    const id = documentId
+    const frame = contents.mainFrame
+    const url = contents.getURL()
+    const result = setLimits(...limits)
+    calls.push(async () => {
+      await result
+      return { url, limits, active: id === documentId && frame === contents.mainFrame }
+    })
+    return result
+  }
+  contents.readZoomChecks = () => Promise.all(calls.splice(0).map(check => check()))
+}
+
+const entry = join(userData, 'smoke.cjs')
+writeFileSync(entry, `
+  require('electron').app.once('browser-window-created', (_, win) => {
+    (${observeZoom})(win.webContents)
+  })
+  require(${JSON.stringify(require.resolve('../out/main/index.js'))})
+`)
+
 const app = await electron.launch({
   executablePath: electronPath,
-  args: ['out/main/index.js', '--windowed'],
+  args: [entry, '--windowed'],
   env: { ...process.env, OSL_USER_DATA: userData }
 })
 
@@ -27,6 +55,8 @@ try {
   const info = await page.evaluate(() => window.osl.invoke('app:getInfo'))
   assert.equal(info.data.version, require('../package.json').familyVersion)
   const dashboard = page.url()
+  const cdp = await page.context().newCDPSession(page)
+  await checkPinchZoom()
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
   assert.equal(await page.evaluate(() => window.open('about:blank') === null), true)
   const blocked = await app.evaluate(({ BrowserWindow }) => {
@@ -48,8 +78,13 @@ try {
   await waitForBoot(page)
   assert.equal(page.url(), dashboard)
   assert.equal(app.windows().length, 1)
-  const cdp = await page.context().newCDPSession(page)
   async function checkPinchZoom() {
+    const calls = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.readZoomChecks()
+    )
+    assert.deepEqual(calls, [
+      { url: dashboard, limits: [1, 1], active: true }
+    ])
     await cdp.send('Input.synthesizePinchGesture', {
       x: 320, y: 240, scaleFactor: 1.5, gestureSourceType: 'touch'
     })

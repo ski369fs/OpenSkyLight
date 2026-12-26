@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'node:url'
-import { protectDashboard } from './rendererSecurity'
+import { isDashboard, protectDashboard } from './rendererSecurity'
 
 export function createMainWindow(): BrowserWindow {
   const devUrl = !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
@@ -34,6 +34,8 @@ export function createMainWindow(): BrowserWindow {
   // Navigation replaces the initial frame. Lock pinch zoom on each new document.
   const contents = win.webContents
   contents.on('dom-ready', async () => {
+    // Recovery replaces transient documents such as about:blank immediately.
+    if (!isDashboard(contents.getURL(), dashboard.href)) return
     try {
       await contents.setVisualZoomLevelLimits(1, 1)
     } catch (error) {
