@@ -1,5 +1,11 @@
 # Family changelog
 
+## family-v1.0.4 (unreleased)
+
+- Apply pinch limits only to the dashboard. Skip transient pages during recovery and retain errors from failed dashboard requests.
+- Check that Electron finishes locking zoom on the active dashboard at startup, after navigation recovery and after reload. Keep the scale and error assertions.
+- Allow manual CI runs and require Linux offline suites to pass. The Windows production dependency audit stays informational.
+
 ## family-v1.0.3 — 2026-12-25
 
 Deployed from `dd684fe553c42217165b69056d8d5dc701e5de65` using the tested image without rebuilding. Desktop, Raspberry Pi touchscreen and production functional acceptance passed. The [deployment record](DEPLOYMENT.md) lists the image ID, rollback reference and open checks.

@@ -82,7 +82,9 @@ Windows passed 191 unit tests, 12 offline suites, 14 full suites, unsigned packa
 
 ## family-v1.0.4 — Pinch-zoom lifecycle correction
 
-Planned on `maintenance/pinch-zoom-lifecycle`. Limit zoom requests to the dashboard during navigation recovery. Verify completion on the active document, preserve error reporting and both smoke assertions, and repeat hosted Linux tests. Separately enable manual CI and make Linux offline failures blocking. See the [investigation](DEPLOYMENT.md#hosted-verification).
+Candidate preparation on maintenance/pinch-zoom-lifecycle. The correction skips transient documents and keeps dashboard errors visible. Hosted Windows and three consecutive Linux jobs verified lock completion at startup, recovery and reload. Manual CI is available and Linux offline failures block CI. See the [verification record](DEPLOYMENT.md#family-v104-candidate).
+
+Before release, verify the final metadata revision in CI, build the approved commit on Synology, run the offline restart checks and repeat Portainer and physical touchscreen acceptance. Production remains on family-v1.0.3. Keep the outstanding security and recovery checks above open.
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 

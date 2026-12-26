@@ -33,7 +33,15 @@ The smoke test saw scale 1 after recovery, then failed on a disposed-frame zoom 
 
 After approval, preserve the deployed commit through maintenance → development → main. Keep the closeout text in a separate documentation commit. The annotated family tag must target the full source SHA above. Verify the peeled tag target and the image revision against that SHA. Never retarget the tag to a later documentation or merge commit.
 
-Use a pull request in the family repository for [CI](.github/workflows/ci.yml). Inspect the evaluated revision, both platform jobs, the non-blocking Linux offline suite and informational production audit. A push to main also runs CI. The [publishing workflow](.github/workflows/release.yml) listens for tags matching `v*`. Push only the approved family tag explicitly. Avoid the upstream publishing script and broad tag pushes.
+Use a pull request in the family repository for [CI](.github/workflows/ci.yml). Inspect the evaluated revision, both platform jobs, the required Linux offline suite and informational production audit. A push to main also runs CI. The [publishing workflow](.github/workflows/release.yml) listens for tags matching `v*`. Push only the approved family tag explicitly. Avoid the upstream publishing script and broad tag pushes.
+
+## family-v1.0.4 candidate
+
+The [workflow-only run](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972299037) at `cc51562` passed with the previous app. The intermittent v1.0.3 failure remains documented above. In Actions, open CI, choose Run workflow and select the approved branch. Confirm the run SHA before accepting results. Linux offline failures now block CI. The production audit remains informational.
+
+Correction `5268a6c0bfeba0c612e45b0724c8e322fcb05416` passed on [Windows](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160690173652) and in three consecutive Linux jobs ([first](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160690173381), [second](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160691864573), [third](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160692859465)). Each passed type checks, 191 unit tests, build, packaged smoke and all 12 offline suites. The smoke test required a completed zoom request for the active dashboard at startup, after recovery and on reload. The Windows audit reported seven moderate findings.
+
+Those runs preceded the family version change. Before building, approve and publish the metadata revision, verify CI on that exact SHA and use it in the [candidate procedure](#candidate-and-final-acceptance-procedure-for-future-builds). Test pinch prevention immediately after startup, recovery and reload on the isolated kiosk. Check logs for frame disposal or zoom errors. Production remains on family-v1.0.3.
 
 ## What is verified
 
@@ -180,17 +188,18 @@ After approval and push, run in the separate test clone. Substitute the reviewed
 ```bash
 (
   set -eu
-  expected='<APPROVED_PHASE_5_SHA>'
+  expected='<APPROVED_METADATA_SHA>'
   test -z "$(git status --porcelain)"
-  git fetch --no-tags origin maintenance/dependency-security
+  git fetch --no-tags origin maintenance/pinch-zoom-lifecycle
   test "$(git rev-parse FETCH_HEAD)" = "$expected"
   git checkout --detach "$expected"
+  git show HEAD:package.json | grep -Fq '"familyVersion": "family-v1.0.4"'
   bash docker/phase2c-test.sh build
   bash docker/phase2c-test.sh offline
 )
 ```
 
-The helper builds only committed files, verifies the full revision label and names the local image `openskylight:family-v1.0.3-rc-<first-12-SHA>`. Record the image ID. Require the offline success message after three restarts. The helper never updates a stack.
+The helper builds only committed files, verifies the full revision label and names the local image `openskylight:family-v1.0.4-rc-<first-12-SHA>`. Record the image ID. Require the offline success message after three restarts. The helper never updates a stack.
 
 1. Save the existing Portainer test stack privately. Verify the isolated mount, baseline image and test-only dashboard port. Back up the stopped synthetic profile. With approval change only the image in the existing stack and disable forced pulling. Keep restart policy `"no"`, Watchtower disabled, 512 MiB shared memory, Asia/Jerusalem and companion port unpublished.
 2. Check logs and version. Add and edit synthetic family members, events, chores and settings. Complete a chore, test keyboard, lists, navigation, dialogs, local photos and offline behavior. Restart through Portainer and verify records, settings, database integrity and reconnect. Test companion pairing and revocation only in an approved isolated environment.
