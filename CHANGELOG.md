@@ -1,6 +1,8 @@
 # Family changelog
 
-## family-v1.0.4 (unreleased)
+## family-v1.0.4 — 2026-12-26
+
+Deployed from `474549928690865c3830c64a3aff0591b93194f9`. See the [production record](DEPLOYMENT.md) for verification and rollback details.
 
 - Apply pinch limits only to the dashboard. Skip transient pages during recovery and retain errors from failed dashboard requests.
 - Check that Electron finishes locking zoom on the active dashboard at startup, after navigation recovery and after reload. Keep the scale and error assertions.

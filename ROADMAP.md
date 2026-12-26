@@ -1,6 +1,6 @@
 # Family release roadmap
 
-Production runs `family-v1.0.3` from `dd684fe553c42217165b69056d8d5dc701e5de65` as of 25 December 2026. See the [deployment record](DEPLOYMENT.md). Later milestones and feature branches remain proposed.
+Production runs `family-v1.0.4` from `474549928690865c3830c64a3aff0591b93194f9` as of 26 December 2026. See the [deployment record](DEPLOYMENT.md). The next milestone is `family-v1.1.0`, automatic Shabbat and Yom Tov mode.
 
 ## family-v1.0.3 — Security and dependency maintenance
 
@@ -82,9 +82,9 @@ Windows passed 191 unit tests, 12 offline suites, 14 full suites, unsigned packa
 
 ## family-v1.0.4 — Pinch-zoom lifecycle correction
 
-Candidate preparation on maintenance/pinch-zoom-lifecycle. The correction skips transient documents and keeps dashboard errors visible. Hosted Windows and three consecutive Linux jobs verified lock completion at startup, recovery and reload. Manual CI is available and Linux offline failures block CI. See the [verification record](DEPLOYMENT.md#family-v104-candidate).
+Completed and deployed. The correction skips transient documents and keeps dashboard errors visible. Hosted Windows and three consecutive Linux jobs verified lock completion at startup, recovery and reload. Manual CI is available and Linux offline failures block CI. See the [verification history](DEPLOYMENT.md#family-v104-verification-history).
 
-Before release, verify the final metadata revision in CI, build the approved commit on Synology, run the offline restart checks and repeat Portainer and physical touchscreen acceptance. Production remains on family-v1.0.3. Keep the outstanding security and recovery checks above open.
+The final revision passed Windows and Linux CI, Synology offline verification with three restarts, Portainer and physical touchscreen acceptance. Production data checks and automatic kiosk reconnection after a Pi reboot passed. The [security and recovery checks](#open-verification-and-deferred-maintenance) remain open.
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 

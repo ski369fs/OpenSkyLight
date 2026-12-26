@@ -4,6 +4,26 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Production record — family-v1.0.4
+
+The family confirmed production deployment on 26 December 2026. The [hosted run](https://github.com/ski369fs/OpenSkyLight/actions/runs/51974061859) tested the same source revision.
+
+| Item | Recorded value |
+| --- | --- |
+| Source commit | `474549928690865c3830c64a3aff0591b93194f9` |
+| Production image | `openskylight:family-v1.0.4` |
+| Image ID | `sha256:17ffbf25f2820a63a87f305037f8ee1a9e084cfa96b28b9b056222d0b3ae8924` |
+| Retained rollback image | `openskylight:rollback-v1.0.3` |
+
+- Windows and Linux passed type checks, 191 unit tests, builds, packaged smoke tests and 12 offline suites each. The zoom test checked the active dashboard at startup, after recovery and after reload.
+- The family verified the Synology build, offline startup, native SQLite operation, three consecutive container restarts, Portainer test stack and physical Pi touchscreen.
+- The pre-deployment backup file comparison, SQLite integrity and foreign key checks passed. The production container had zero unexpected restarts at acceptance. The family confirmed production records were present and the Pi reconnected automatically after reboot.
+- Trusted-network isolation, simultaneous NAS/Pi power-loss recovery and a full backup restoration and rollback rehearsal remain unverified. Retain the [security follow-ups](ROADMAP.md#open-verification-and-deferred-maintenance).
+
+### Verify the kiosk connection after testing
+
+Restoring the production kiosk script left Chromium connected to the test dashboard, making production records appear missing. Rebooting the Pi restored the production connection without a database restore or code change. After switching back, restart the kiosk browser or reboot the Pi and confirm the active endpoint and expected records before considering any data recovery.
+
 ## Production record — family-v1.0.3
 
 The family reported deployment on 25 December 2026 using the exact tested image without rebuilding. The following identifiers describe the deployed artifact independently of subsequent documentation or integration commits.
@@ -35,13 +55,13 @@ After approval, preserve the deployed commit through maintenance → development
 
 Use a pull request in the family repository for [CI](.github/workflows/ci.yml). Inspect the evaluated revision, both platform jobs, the required Linux offline suite and informational production audit. A push to main also runs CI. The [publishing workflow](.github/workflows/release.yml) listens for tags matching `v*`. Push only the approved family tag explicitly. Avoid the upstream publishing script and broad tag pushes.
 
-## family-v1.0.4 candidate
+## family-v1.0.4 verification history
 
 The [workflow-only run](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972299037) at `cc51562` passed with the previous app. The intermittent v1.0.3 failure remains documented above. In Actions, open CI, choose Run workflow and select the approved branch. Confirm the run SHA before accepting results. Linux offline failures now block CI. The production audit remains informational.
 
 Correction `5268a6c0bfeba0c612e45b0724c8e322fcb05416` passed on [Windows](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160690173652) and in three consecutive Linux jobs ([first](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160690173381), [second](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160691864573), [third](https://github.com/ski369fs/OpenSkyLight/actions/runs/51972433819/job/160692859465)). Each passed type checks, 191 unit tests, build, packaged smoke and all 12 offline suites. The smoke test required a completed zoom request for the active dashboard at startup, after recovery and on reload. The Windows audit reported seven moderate findings.
 
-Those runs preceded the family version change. Before building, approve and publish the metadata revision, verify CI on that exact SHA and use it in the [candidate procedure](#candidate-and-final-acceptance-procedure-for-future-builds). Test pinch prevention immediately after startup, recovery and reload on the isolated kiosk. Check logs for frame disposal or zoom errors. Production remains on family-v1.0.3.
+Those runs preceded the family version change. The [production record](#production-record--family-v104) covers the final revision. For future [candidate tests](#candidate-and-final-acceptance-procedure-for-future-builds), check pinch prevention immediately after startup, recovery and reload on the isolated kiosk. Check logs for frame disposal or zoom errors.
 
 ## What is verified
 
