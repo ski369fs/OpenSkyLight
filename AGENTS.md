@@ -28,7 +28,7 @@ Read [ROADMAP.md](ROADMAP.md) for feature scope and [DEPLOYMENT.md](DEPLOYMENT.m
 
 - Design for a 15.6-inch touchscreen scaled through noVNC. Test actual touch targets, dialogs, contrast, scrolling and mixed Hebrew/English text. Preserve the dedicated kiosk page, hidden cursor and toolbar, startup behavior and persistent volume.
 - Extend Osk.tsx and react-simple-keyboard. Reuse Open-Meteo and share compact weather rendering between the dashboard and Shabbat Mode.
-- Use Asia/Jerusalem and the Israel holiday calendar. The printed Modi'in community calendar is authoritative. Follow the full-year validation gate in the roadmap. Never hardcode unverified offsets or overwrite manual overrides.
+- Use Asia/Jerusalem and Hebcal's Israel holiday calendar. Resolve each boundary from date-specific overrides, then validated KSYM times, then Hebcal. Keep the printed Modi'in calendar as a full-year validation reference before activation. Never hardcode unverified offsets or overwrite manual overrides.
 - Treat recipe URLs and imported content as untrusted. Apply the server-side fetch restrictions in the roadmap.
 
 ## Verification and reporting

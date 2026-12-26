@@ -88,11 +88,15 @@ The final revision passed Windows and Linux CI, Synology offline verification wi
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
-Proposed branch `feature/shabbat-mode` · Calculation method pending research
+Branch `feature/shabbat-mode` · Phase 2 provider comparison only. Automatic activation remains disabled.
 
 ### Calendar approval
 
-The printed Modi'in community calendar is authoritative. Compare **every relevant entry in the full printed year** against both Hebcal and Chabad before selecting a calculation method. Record local date, observance, printed and provider entry/end times, provider settings, differences and resolutions. Include DST, Israel holidays and consecutive days. Keep the comparison records private. Require approval before automatic activation.
+Hebcal defines the Israeli observance dates. For each outer boundary independently, prefer a date-specific manual override, then validated KSYM data (including retained values), then Hebcal. The printed Modi'in community calendar is a validation reference only. Compare **every relevant entry in the full printed year** against Hebcal and Chabad and include KSYM where available. Record local date, observance, printed and provider entry/end times, provider settings, differences and resolutions. Include DST, Israel holidays and consecutive days. Keep the comparison records private. Require approval before automatic activation.
+
+Run `node scripts/compare-shabbat.mjs` offline for the [public comparison samples](tests/fixtures/shabbat/README.md). The provisional Modi'in profile uses GeoNames 282926, Asia/Jerusalem, Israel, 22 minutes before sunset, 33 minutes after sunset and no elevation adjustment. Warn on differences and quarantine suspicious or conflicting times. Never release on an unresolved exit conflict.
+
+Keep recurring KSYM access disabled pending policy and permission review. If approved later, consider conditional requests at 72, 48, 24, 6 and 1 elapsed hours before the next entry, including weekday holidays. Skip covered periods and elapsed opportunities, deduplicate requests, honor rate limits and Retry-After, and never poll during an active period. No automatic OCR.
 
 Support annual schedule imports with a preview, timezone and date checks, duplicate detection, coverage warnings and transactional replacement. Preserve the last valid schedule on failure. Keep manual overrides separate and give them precedence over imports and refreshes. Support configurable entry and exit adjustments. Never hardcode unverified candle-lighting or Havdalah offsets or apply adjustments twice.
 
