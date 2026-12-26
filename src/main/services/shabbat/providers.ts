@@ -1,4 +1,4 @@
-import type { DateTime } from 'luxon'
+import { DateTime } from 'luxon'
 import { hebcalUrl, localInstant, modiin, parseHebcal, type Observance } from './hebcal'
 import { ksymUrl, parseKsym } from './ksym'
 import { compare, type ResolutionOptions } from './resolve'
@@ -28,13 +28,21 @@ async function body(response: Response, mime: string, limit: number): Promise<st
   }
 }
 
-export async function readHebcal(request: Request, first: string, last: string, profile = modiin) {
+export async function readHebcalPublication(request: Request, first: string, last: string, profile = modiin) {
   const response = await request(hebcalUrl(first, last, profile), {
     redirect: 'error', signal: AbortSignal.timeout(10_000)
   })
   const json = await body(response, 'application/json', 1_000_000)
   // A failed read never returns a replacement calendar.
-  return parseHebcal(JSON.parse(json), first, last, profile)
+  const data = JSON.parse(json)
+  const periods = parseHebcal(data, first, last, profile)
+  const publishedAt = typeof data.date === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(data.date)
+    ? DateTime.fromISO(data.date).toUTC().toISO() : null
+  return { periods, publishedAt }
+}
+
+export async function readHebcal(...args: Parameters<typeof readHebcalPublication>) {
+  return (await readHebcalPublication(...args)).periods
 }
 
 interface Validators {
@@ -65,7 +73,7 @@ export async function checkKsym(
     const publication = parseKsym(await body(response, 'text/html', 256_000), period, now)
     const result = compare(period, { ...options, publication })
     return {
-      result, status: 'compared' as const,
+      result, publication, status: 'compared' as const,
       validators: {
         etag: response.headers.get('etag') ?? undefined,
         lastModified: response.headers.get('last-modified') ?? undefined

@@ -4,6 +4,7 @@ import { join } from 'path'
 import { DateTime } from 'luxon'
 import { openDatabase } from './db/client'
 import { createSettingsService } from './services/settingsService'
+import { createShabbatService } from './services/shabbat/schedule'
 import { createPeopleService } from './services/peopleService'
 import { createCalendarService } from './services/calendarService'
 import { createEventService } from './services/eventService'
@@ -101,6 +102,7 @@ if (!gotLock) {
       icsSync,
       syncManager,
       weather: createWeatherService(settings),
+      shabbat: createShabbatService(db, settings),
       auth: createAuthService(settings),
       chores: choresService,
       rewards: createRewardsService(db, choresService),

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { shabbatConfig } from '../shabbat'
 
 const isoInstant = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'invalid ISO datetime')
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'invalid ISO date')
@@ -140,6 +141,7 @@ export const cameraSessionSchema = z.object({ sessionId: id })
 export const settingsPatchSchema = z.object({
   patch: z
     .object({
+      shabbat: shabbatConfig.optional(),
       weekStartsOn: z.union([z.literal(0), z.literal(1)]).optional(),
       defaultView: z.enum(['home', 'day', 'week', 'month', 'agenda', 'chores', 'lists']).optional(),
       homeLayout: z.array(homeTileSchema).max(24).optional(),

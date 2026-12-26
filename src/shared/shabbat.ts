@@ -1,0 +1,75 @@
+import { z } from 'zod'
+
+export const shabbatConfig = z.strictObject({
+  automaticRequested: z.boolean(),
+  geonameid: z.int().positive().max(999999999),
+  tzid: z.string().max(64).regex(/^[A-Za-z_]+(?:\/[A-Za-z_+-]+)+$/).refine(value => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value })
+      return true
+    } catch {
+      return false
+    }
+  }, 'Enter a valid IANA timezone'),
+  israel: z.boolean(),
+  ksym: z.boolean(),
+  candleMinutes: z.int().min(1).max(120),
+  havdalahMinutes: z.int().min(1).max(120),
+  elevation: z.boolean(),
+  before: z.int().min(0).max(120),
+  after: z.int().min(0).max(120)
+}).refine(c => !c.ksym || (c.geonameid === 282926 && c.tzid === 'Asia/Jerusalem' && c.israel),
+  'KSYM is available only for Modi’in, Israel')
+  .refine(c => c.geonameid !== 282926 || (c.israel && c.tzid === 'Asia/Jerusalem'),
+    'Modi’in requires the Israeli calendar and Asia/Jerusalem')
+
+export type ShabbatConfig = z.infer<typeof shabbatConfig>
+export const shabbatDefaults: ShabbatConfig = {
+  automaticRequested: false, geonameid: 282926, tzid: 'Asia/Jerusalem', israel: true,
+  ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
+}
+
+export const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm in 24-hour time')
+const year = z.int().min(2000).max(2100)
+export const shabbatRequest = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('view'), year: year.optional() }),
+  z.strictObject({ action: z.literal('validate'), year, provider: z.enum(['hebcal', 'ksym']) }),
+  z.strictObject({ action: z.literal('edit'), year, entry: z.iso.date(), boundary: z.enum(['start', 'end']), time: clock.nullable() }),
+  z.strictObject({ action: z.literal('export'), year }),
+  z.strictObject({ action: z.literal('preview'), year, csv: z.string().min(1).max(16384), replace: z.boolean() }),
+  z.strictObject({ action: z.literal('apply'), year, token: z.uuid() })
+])
+export type ShabbatRequest = z.infer<typeof shabbatRequest>
+
+export interface BoundaryView {
+  hebcal: string
+  ksym?: string
+  publishedAt?: string
+  selected?: string
+  source?: 'manual' | 'imported' | 'ksym' | 'cached-ksym' | 'hebcal'
+  effective?: string
+  warnings: string[]
+  disputed?: string[]
+}
+export interface PeriodView {
+  entry: string
+  exit: string
+  title: string
+  start: BoundaryView
+  end: BoundaryView
+  transitions: string[]
+}
+export interface ScheduleView {
+  year: number
+  today: string
+  periods: PeriodView[]
+  warnings: string[]
+  status: Record<'hebcal' | 'ksym', { lastSuccess?: string; error?: string }>
+  csv?: string
+  exported?: boolean
+  preview?: {
+    token: string
+    preserved: number
+    changes: { date: string; boundary: 'start' | 'end'; from?: string; to: string }[]
+  }
+}

@@ -8,6 +8,7 @@ export const ksymUrl = 'https://ksym.org.il/en/zmanim'
 export interface Publication {
   publishedAt: string
   times: Partial<Record<Boundary, string>>
+  disputed?: Partial<Record<Boundary, string[]>>
   quarantine: Partial<Record<Boundary, string>>
 }
 
@@ -106,6 +107,9 @@ export function parseKsym(html: string, period: Observance, now: DateTime): Publ
     const time = times[0]?.['#text']
     if (times.length !== 1 || !/^(1[2-9]|2[0-3]):[0-5]\d$/.test(time ?? '') || result.times[key]) {
       result.quarantine[key] = 'Duplicate or malformed KSYM time'
+      result.disputed ??= {}
+      result.disputed[key] = [...(result.disputed[key] ?? []), ...(result.times[key] ? [result.times[key]!] : []),
+        ...times.map(c => c['#text'].slice(0, 16))].slice(0, 8)
       delete result.times[key]
     } else if (!result.quarantine[key]) {
       const date = period[key].slice(0, 10)

@@ -193,6 +193,38 @@ const MIGRATIONS: string[] = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  `,
+  // 002 — Observance data is independent of family calendar events.
+  `
+  CREATE TABLE shabbat_publications (
+    id TEXT PRIMARY KEY NOT NULL,
+    scope TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL,
+    published_at TEXT,
+    profile TEXT NOT NULL,
+    payload TEXT NOT NULL
+  );
+  CREATE INDEX idx_shabbat_retrieval ON shabbat_publications(scope, provider, retrieved_at);
+  CREATE TABLE shabbat_periods (
+    scope TEXT NOT NULL,
+    entry TEXT NOT NULL,
+    hebcal_id TEXT NOT NULL REFERENCES shabbat_publications(id),
+    ksym_id TEXT REFERENCES shabbat_publications(id),
+    period TEXT NOT NULL,
+    resolution TEXT NOT NULL,
+    PRIMARY KEY (scope, entry)
+  );
+  CREATE TABLE shabbat_overrides (
+    scope TEXT NOT NULL,
+    entry TEXT NOT NULL,
+    boundary TEXT NOT NULL CHECK (boundary IN ('start','end')),
+    instant TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('manual','imported')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (scope, entry, boundary),
+    FOREIGN KEY (scope, entry) REFERENCES shabbat_periods(scope, entry)
+  );
   `
 ]
 

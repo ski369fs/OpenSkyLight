@@ -4,6 +4,18 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Shabbat schedule preview
+
+Development only. Use an isolated profile and back up its database before opening the new build. Migration 002 adds `shabbat_publications`, `shabbat_periods` and `shabbat_overrides` without rewriting migration 001 or existing event records. For rollback, use a separate copy of the pre-migration profile with the earlier build. A schedule CSV cannot restore the database or provider history.
+
+1. Open Settings → Shabbat & Yom Tov. Save the GeoNames ID, IANA timezone and region before validation. Changing location, timezone, calendar region or Hebcal calculations selects a separate schedule and override set. Returning to the original profile restores its data. The automatic preference has no runtime effect. Published times stay separate from the preview margins.
+2. Choose the Gregorian **entry year** and select Validate Hebcal. Check coverage, timestamps and warnings. Times use the selected zone. Retrieval timestamps use UTC. Calendar structure and calculated times are adapted from [Hebcal](https://www.hebcal.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+3. For Modi’in only, enable manual KSYM checks if permitted. Check next KSYM reads the upcoming period within seven days. No recurring requests run. Disabling checks retains accepted values. An unavailable or invalid publication leaves existing data in place. Review disputed exits individually. Reset removes only the chosen override and can expose a previous hold.
+4. Export the year after resolving held boundaries. The CSV uses `entry_date,entry_time,exit_date,exit_time`, ISO Gregorian dates and local 24-hour evening times from 12:00 through 23:59. Keep one row per continuous observance, including consecutive holy days. A subset is allowed. Omit unchanged rows if desired. Use plain UTF-8 CSV without quotes, up to 16 KiB.
+5. Select the file, review changed times and protected overrides, then apply. Changed times become imported overrides. Explicit replacement applies to both manual and imported overrides. A stale preview must be repeated. Keep exported schedules private.
+
+After building, run `npm run e2e:offline` for all 13 suites including the isolated fixture-based Shabbat test. Run `node scripts/e2e-shabbat.mjs` to repeat it alone. The test uses a temporary profile and save path, restarts Electron and writes review screenshots to ignored `shots/`. The Docker verification helper now expects schema version 2 for this branch. Keep using the matching helper from each released revision for older images.
+
 ## Production record — family-v1.0.4
 
 The family confirmed production deployment on 26 December 2026. The [hosted run](https://github.com/ski369fs/OpenSkyLight/actions/runs/51974061859) tested the same source revision.

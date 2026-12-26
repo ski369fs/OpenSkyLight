@@ -88,7 +88,13 @@ The final revision passed Windows and Linux CI, Synology offline verification wi
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
-Branch `feature/shabbat-mode` · Phase 2 provider comparison only. Automatic activation remains disabled.
+Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. Phase 3 adds local schedule management for review. Automatic activation remains disabled.
+
+### Phase 3 — Schedule administration
+
+Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate a year explicitly, compare individual boundaries, review conflicts and preview CSV changes. Keep provider snapshots, grouped periods and date-specific edits separate from calendar events. Preserve validated KSYM times on failed retrieval and keep disputed exits blocked until resolved. Provisional five-minute activation and resume margins affect the preview only.
+
+Outstanding work includes full-year local comparison, permission review for recurring KSYM access, physical kiosk acceptance, offline recovery and separate approval for activation, touch controls, sound and notification suppression, weather caching and the display.
 
 ### Calendar approval
 
@@ -120,7 +126,7 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 - Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
 - Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
 
-## family-v1.3.0 — On-screen keyboard
+## family-v1.3.0 — Keyboard and Input Improvements
 
 Proposed branch `feature/onscreen-keyboard`
 
@@ -128,7 +134,7 @@ Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard.
 
 ### Desktop testing cursor
 
-Plan an opt-in visible cursor for desktop testing. Keep the physical kitchen touchscreen cursor hidden by default. Investigate both noVNC CSS in `docker/kiosk.css` and x11vnc cursor flags in `docker/start.sh`. Verify desktop visibility without duplicate pointers or changing the kitchen display or hidden toolbar.
+Keep the cursor completely hidden on the Raspberry Pi kitchen touchscreen while desktop browsers accessing the same instance display a normal pointer. Preserve the visible Windows development cursor. Prefer client-specific behavior without separate containers or restarts. Investigate noVNC kiosk CSS in `docker/kiosk.css` and x11vnc cursor suppression flags in `docker/start.sh`. Test both clients simultaneously for duplicate pointers, fullscreen, hidden toolbar, automatic reconnection and touch behavior.
 
 ### Diagnose before changing activation
 

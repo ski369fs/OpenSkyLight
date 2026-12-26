@@ -39,6 +39,7 @@ export type IpcContract = {
   'app:installUpdate': { req: void; res: void }
 
   'settings:getAll': { req: void; res: AppSettings }
+  'settings:shabbat': { req: import('../shabbat').ShabbatRequest; res: import('../shabbat').ScheduleView }
   'settings:set': { req: { patch: Partial<AppSettings> }; res: AppSettings }
 
   'people:list': { req: void; res: PersonDto[] }

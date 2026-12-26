@@ -1,4 +1,8 @@
-import { sqliteTable, text, integer, blob, index, primaryKey } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, blob, index, primaryKey, foreignKey } from 'drizzle-orm/sqlite-core'
+import type { ShabbatConfig } from '@shared/shabbat'
+import type { Observance, Boundary } from '../services/shabbat/hebcal'
+import type { Publication } from '../services/shabbat/ksym'
+import type { Comparison } from '../services/shabbat/resolve'
 
 /** All timestamps are UTC ISO-8601 strings; calendar dates are YYYY-MM-DD; booleans are 0/1 ints. */
 
@@ -199,3 +203,34 @@ export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull() // JSON
 })
+
+export const shabbatPublications = sqliteTable('shabbat_publications', {
+  id: text('id').primaryKey(),
+  scope: text('scope').notNull(),
+  provider: text('provider', { enum: ['hebcal', 'ksym'] }).notNull(),
+  retrievedAt: text('retrieved_at').notNull(),
+  publishedAt: text('published_at'),
+  profile: text('profile', { mode: 'json' }).$type<ShabbatConfig>().notNull(),
+  payload: text('payload', { mode: 'json' }).$type<Observance[] | Publication>().notNull()
+}, t => [index('idx_shabbat_retrieval').on(t.scope, t.provider, t.retrievedAt)])
+
+export const shabbatPeriods = sqliteTable('shabbat_periods', {
+  scope: text('scope').notNull(),
+  entry: text('entry').notNull(),
+  hebcalId: text('hebcal_id').notNull().references(() => shabbatPublications.id),
+  ksymId: text('ksym_id').references(() => shabbatPublications.id),
+  period: text('period', { mode: 'json' }).$type<Observance>().notNull(),
+  resolution: text('resolution', { mode: 'json' }).$type<Comparison>().notNull()
+}, t => [primaryKey({ columns: [t.scope, t.entry] })])
+
+export const shabbatOverrides = sqliteTable('shabbat_overrides', {
+  scope: text('scope').notNull(),
+  entry: text('entry').notNull(),
+  boundary: text('boundary').$type<Boundary>().notNull(),
+  instant: text('instant').notNull(),
+  source: text('source', { enum: ['manual', 'imported'] }).notNull(),
+  updatedAt: text('updated_at').notNull()
+}, t => [
+  primaryKey({ columns: [t.scope, t.entry, t.boundary] }),
+  foreignKey({ columns: [t.scope, t.entry], foreignColumns: [shabbatPeriods.scope, shabbatPeriods.entry] })
+])

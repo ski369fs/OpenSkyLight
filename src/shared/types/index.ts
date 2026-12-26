@@ -288,7 +288,10 @@ export interface RedemptionDto {
   status: 'pending' | 'granted'
 }
 
+import { shabbatDefaults, type ShabbatConfig } from '../shabbat'
+
 export interface AppSettings {
+  shabbat: ShabbatConfig
   /** 0 = Sunday, 1 = Monday */
   weekStartsOn: 0 | 1
   defaultView: CalendarViewKind
@@ -308,6 +311,7 @@ export interface AppSettings {
 import { DEFAULT_HOME_LAYOUT } from '../home'
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  shabbat: shabbatDefaults,
   weekStartsOn: 0,
   defaultView: 'home',
   timeFormat: '12h',

@@ -1,4 +1,5 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow, dialog } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { DateTime } from 'luxon'
 import type { ZodType } from 'zod'
 import { ZodError } from 'zod'
@@ -8,6 +9,8 @@ import type { IpcChannel, IpcContract, IpcResult } from '@shared/ipc/contract'
 import * as s from '@shared/ipc/schemas'
 import { AppError } from '../services/errors'
 import type { SettingsService } from '../services/settingsService'
+import type { createShabbatService } from '../services/shabbat/schedule'
+import { shabbatRequest } from '@shared/shabbat'
 import type { PeopleService } from '../services/peopleService'
 import type { CalendarService } from '../services/calendarService'
 import type { EventService } from '../services/eventService'
@@ -31,6 +34,7 @@ import type { CompanionServer } from '../companion/companionServer'
 
 export interface Services {
   settings: SettingsService
+  shabbat: ReturnType<typeof createShabbatService>
   people: PeopleService
   calendars: CalendarService
   events: EventService
@@ -58,6 +62,7 @@ export interface Services {
  */
 const PARENT_GATED: Set<IpcChannel> = new Set([
   'settings:set',
+  'settings:shabbat',
   'auth:setPin',
   'google:setCredentials',
   'google:connect',
@@ -190,6 +195,22 @@ export function buildChannelTable(services: Services): ChannelTable {
   }))
   handle('app:installUpdate', null, () => services.updater.quitAndInstall())
 
+  handle('settings:shabbat', shabbatRequest, async req => {
+    const result = await services.shabbat.run(req)
+    if (result.csv) {
+      const save = await dialog.showSaveDialog({
+        defaultPath: 'observances-' + result.year + '.csv',
+        filters: [{ name: 'CSV', extensions: ['csv'] }]
+      })
+      if (!save.canceled && save.filePath) {
+        if (!save.filePath.toLowerCase().endsWith('.csv')) throw new AppError('INVALID', 'Choose a CSV file')
+        await writeFile(save.filePath, result.csv, 'utf8')
+        result.exported = true
+      }
+      delete result.csv
+    }
+    return result
+  })
   handle('settings:getAll', null, () => {
     const all = services.settings.getAll()
     return { ...all, launchOnStartup: services.kiosk.getLaunchOnStartup(all.launchOnStartup) }

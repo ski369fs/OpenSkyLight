@@ -37,7 +37,9 @@ import { PlusIcon } from '../../components/icons'
 import { initials, textOn } from '../../lib/format'
 import QRCode from 'qrcode'
 
-type Tab = 'family' | 'calendars' | 'chores' | 'general'
+import { ShabbatTab } from './ShabbatTab'
+
+type Tab = 'family' | 'calendars' | 'chores' | 'general' | 'shabbat'
 
 export function SettingsSheet() {
   const open = useUi((s) => s.settingsOpen)
@@ -89,6 +91,7 @@ export function SettingsSheet() {
             { value: 'family', label: 'Family' },
             { value: 'calendars', label: 'Calendars' },
             { value: 'chores', label: 'Chores' },
+            { value: 'shabbat', label: 'Shabbat & Yom Tov' },
             { value: 'general', label: 'General' }
           ]}
         />
@@ -96,6 +99,7 @@ export function SettingsSheet() {
       {tab === 'family' && <FamilyTab />}
       {tab === 'calendars' && <CalendarsTab />}
       {tab === 'chores' && <ChoresTab />}
+      {tab === 'shabbat' && <ShabbatTab />}
       {tab === 'general' && <GeneralTab />}
     </Sheet>
   )

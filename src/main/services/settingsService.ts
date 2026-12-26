@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { settings } from '../db/schema'
 import { DEFAULT_SETTINGS, type AppSettings } from '@shared/types'
+import { shabbatConfig, shabbatDefaults } from '@shared/shabbat'
 
 export function createSettingsService(db: AppDb) {
   function getAll(): AppSettings {
@@ -17,7 +18,8 @@ export function createSettingsService(db: AppDb) {
         // ignore corrupt values; defaults win
       }
     }
-    return { ...DEFAULT_SETTINGS, ...stored } as AppSettings
+    const shabbat = shabbatConfig.safeParse({ ...shabbatDefaults, ...(stored.shabbat as object) })
+    return { ...DEFAULT_SETTINGS, ...stored, shabbat: shabbat.success ? shabbat.data : shabbatDefaults } as AppSettings
   }
 
   /** Raw access for internal (non-renderer) keys like encrypted credentials. */
