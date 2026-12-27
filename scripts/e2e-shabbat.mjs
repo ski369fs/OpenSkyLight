@@ -46,9 +46,13 @@ async function check(restart) {
     }
     await page.getByText('Location, providers & timing').click()
     await page.getByRole('switch', { name: /Prefer KSYM/ }).click()
+    const automatic = page.getByRole('switch', { name: 'Automatic KSYM retrieval' })
+    assert.equal(await automatic.getAttribute('aria-checked'), 'false')
+    await automatic.click()
     await shot('preferences')
     await click('Save preferences')
     await page.getByText('Check next KSYM').waitFor()
+    await page.getByText(/Paused pending site permission/).waitFor()
     await click('Validate Hebcal')
     await page.getByLabel('Observance', { exact: true }).waitFor()
     await click('Check next KSYM')

@@ -92,6 +92,11 @@ if (!gotLock) {
     const weather = createWeatherService(settings, clock)
     const forecast = createObservanceWeather(settings, weather, observance, clock)
     const paused = () => observance.signal().aborted
+    const shabbat = createShabbatService(db, settings, undefined, undefined, {
+      enabled: development && !previewAt,
+      recurringKsym: false, // Requires separate site permission and release approval.
+      signal: observance.signal
+    })
     if (development) {
       let timer: NodeJS.Timeout
       const evaluate = () => {
@@ -102,6 +107,9 @@ if (!gotLock) {
         const remaining = Math.min(target ? Date.parse(target) - clock() : 30_000,
           nextDay ? Date.parse(nextDay.begins) - clock() : 30_000)
         timer = setTimeout(evaluate, Math.max(1, Math.min(remaining, 30_000)))
+        void shabbat.maintain().then(result => {
+          if (result) observance.evaluate()
+        }).catch(() => console.warn('Unable to maintain observance calendar'))
         void forecast.prepare().catch(() => console.warn('Unable to prepare observance weather'))
       }
       evaluate()
@@ -157,11 +165,7 @@ if (!gotLock) {
       syncManager,
       weather: { ...weather, get: forecast.get },
       observance,
-      shabbat: createShabbatService(db, settings, (url, init) => {
-        const signal = observance.signal()
-        signal.throwIfAborted()
-        return fetch(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal })
-      }),
+      shabbat,
       auth,
       chores: choresService,
       rewards: createRewardsService(db, choresService),

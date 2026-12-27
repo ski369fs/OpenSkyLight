@@ -34,6 +34,7 @@ export const shabbatConfig = z.strictObject({
   }, 'Enter a valid IANA timezone'),
   israel: z.boolean(),
   ksym: z.boolean(),
+  automaticKsym: z.boolean().default(false),
   candleMinutes: z.int().min(1).max(120),
   havdalahMinutes: z.int().min(1).max(120),
   elevation: z.boolean(),
@@ -49,7 +50,7 @@ export const shabbatDefaults: ShabbatConfig = {
   ...displayDefaults,
   clock24: null,
   automaticRequested: false, geonameid: 282926, tzid: 'Asia/Jerusalem', israel: true,
-  ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
+  ksym: false, automaticKsym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
 }
 
 export const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm in 24-hour time')
@@ -114,6 +115,7 @@ export interface ScheduleView {
   periods: PeriodView[]
   warnings: string[]
   status: Record<'hebcal' | 'ksym', { lastSuccess?: string; error?: string }>
+  maintenance: { enabled: boolean; permitted: boolean; nextCheck?: string; entry?: string; complete: boolean }
   csv?: string
   exported?: boolean
   preview?: {

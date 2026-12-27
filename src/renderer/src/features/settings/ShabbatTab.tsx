@@ -58,7 +58,8 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
     </div>
     {toggle('israel', 'Israeli calendar (off for Diaspora)')}
     {toggle('elevation', 'Use elevation in Hebcal calculations')}
-    {toggle('ksym', 'Prefer KSYM · manual checks only')}
+    {toggle('ksym', 'Prefer KSYM')}
+    {draft.ksym && toggle('automaticKsym', 'Automatic KSYM retrieval')}
     <p>Validate Hebcal after changing location or calculations. Accepted KSYM times remain cached when checks are off.</p>
     <details className="rounded-2xl bg-paper-deep p-5">
       <summary className="cursor-pointer text-lg font-bold">Display & interaction</summary>
@@ -117,8 +118,19 @@ export function ShabbatTab() {
     }
   }
   useEffect(() => { void run({ action: 'view' }) }, [])
+  // Read local status only. Keep an in-progress import preview and edits intact.
+  useEffect(() => {
+    if (busy || !view || view.preview) return
+    let disposed = false
+    const timer = window.setInterval(() => {
+      void ipcInvoke('settings:shabbat', { action: 'view', year: view.year }).then(result => {
+        if (!disposed) setView(result)
+      }).catch(() => { /* The observance gate may have closed. */ })
+    }, 60_000)
+    return () => { disposed = true; window.clearInterval(timer) }
+  }, [busy, view])
   if (!view || !data) return <p>{error || 'Loading schedule…'}</p>
-  const { periods, year, today, status, preview } = view
+  const { periods, year, today, status, preview, maintenance } = view
   const config = data.shabbat
   const next = periods.find(p => p.exit >= today)
   const current = periods.find(p => p.entry === entry) ?? next ?? periods.at(-1)
@@ -152,7 +164,8 @@ export function ShabbatTab() {
         {(['start', 'end'] as const).map(key => {
           const b = current[key]
           return <div className="rounded-xl bg-paper-deep p-4" key={key}>
-            {key === 'start' ? 'Entry' : 'Exit'} · {b.source ?? 'Unresolved'}
+            {key === 'start' ? 'Entry' : 'Exit'} · {b.source === 'cached-ksym' ? 'Cached KSYM'
+              : b.source === 'hebcal' ? 'Hebcal fallback' : b.source ?? 'Unresolved'}
             <p className="text-3xl font-bold">{time(b.selected)}</p>
             {key === 'start' ? 'Activate' : 'Resume'} · {b.effective?.slice(0, 16).replace('T', ' ') ?? 'Blocked'}
           </div>
@@ -175,9 +188,16 @@ export function ShabbatTab() {
       </div>
       <p className="text-sm">Jewish calendar and calculated times by Hebcal.com · CC BY 4.0</p>
       {(['hebcal', 'ksym'] as const).map(k => <div key={k}>
-        {k === 'hebcal' ? 'Hebcal' : 'KSYM'} · {stamp(status[k].lastSuccess)}
+        {k === 'hebcal' ? 'Hebcal' : 'KSYM'} · Last successful retrieval · {stamp(status[k].lastSuccess)}
         {status[k].error && <p role="alert" className="text-ember-deep">{status[k].error}</p>}
       </div>)}
+      {config.ksym && <>
+        <p>Next KSYM check · {!maintenance.permitted ? 'Paused pending site permission'
+          : !maintenance.enabled ? 'Off' : maintenance.complete ? 'Already covered'
+            : maintenance.nextCheck ? stamp(maintenance.nextCheck) : 'No pending check'}</p>
+        {maintenance.entry && <p>Upcoming entry {maintenance.entry} · {maintenance.complete
+          ? 'Both boundaries covered by local times or overrides' : 'Local coverage incomplete'}</p>}
+      </>}
     </div>
     <Configuration key={JSON.stringify(config)} config={config} save={c => run({ action: 'view', year }, c)} />
     <details className={panel}>

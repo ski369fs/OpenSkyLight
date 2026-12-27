@@ -106,7 +106,13 @@ The main process evaluates grouped intervals before the first window opens in an
 
 The isolated [display preview](DEPLOYMENT.md#observance-display-preview) uses the main controller’s selected day, frozen exit and resume time. It supports bilingual greetings, static local artwork, dimming, input restrictions, notification and audio controls, cached forecasts and optional Open-Meteo updates. Review combined holidays and greeting changes across uninterrupted periods. Validate brightness and the deliberate parent recovery gesture on the physical touchscreen.
 
-Outstanding work includes hosted Phase 5 verification, the full printed year including Yom Kippur, permission review for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
+[Hosted clock verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52071843917) passed on Windows and Linux at `2ab3444b0cc126f1e5e5776d648d7fa95db48b0e`. The approved display inherits the dashboard format unless overridden. Later calendar maintenance changes require their own verification.
+
+### Calendar maintenance
+
+Reuse the controller wake-up, annual validation and provider cache for [isolated calendar maintenance](DEPLOYMENT.md#calendar-maintenance-acceptance). Keep automatic KSYM retrieval opt-in and independently permission-gated. Retain manual validation and independent boundary provenance. Recheck pending coverage after restart, resume or an outage without replaying every missed opportunity.
+
+Outstanding work includes the full printed year including Yom Kippur, site permission for recurring KSYM access, hosted and isolated Docker verification of maintenance, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
 
 ### Calendar approval
 
@@ -114,7 +120,7 @@ Hebcal defines the Israeli observance dates. For each outer boundary independent
 
 Run `node scripts/compare-shabbat.mjs` offline for the [public comparison samples](tests/fixtures/shabbat/README.md). The provisional Modi'in profile uses GeoNames 282926, Asia/Jerusalem, Israel, 22 minutes before sunset, 33 minutes after sunset and no elevation adjustment. Warn on differences and quarantine suspicious or conflicting times. Never release on an unresolved exit conflict.
 
-Keep recurring KSYM access disabled pending policy and permission review. If approved later, consider conditional requests at 72, 48, 24, 6 and 1 elapsed hours before the next entry, including weekday holidays. Skip covered periods and elapsed opportunities, deduplicate requests, honor rate limits and Retry-After, and never poll during an active period. No automatic OCR.
+Keep recurring KSYM access disabled pending written clarification and separate approval. The scheduled opportunities are 72, 48, 24, 6 and 1 elapsed hours before the next entry, including weekday holidays. Stop on complete coverage, honor rate limits and Retry-After, and never poll during an active period or safety hold. No automatic OCR.
 
 Support annual schedule imports with a preview, timezone and date checks, duplicate detection, coverage warnings and transactional replacement. Preserve the last valid schedule on failure. Keep manual overrides separate and give them precedence over imports and refreshes. Support configurable entry and exit adjustments. Never hardcode unverified candle-lighting or Havdalah offsets or apply adjustments twice.
 

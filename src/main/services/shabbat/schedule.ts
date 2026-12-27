@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, like } from 'drizzle-orm'
+import { and, count, desc, eq, gte, inArray, like, sql } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { BoundaryView, ScheduleView, ShabbatRequest, ShabbatConfig } from '@shared/shabbat'
 import type { AppDb } from '../../db/client'
@@ -10,6 +10,7 @@ import { evening, exportCsv, planCsv, type Edit } from './csv'
 import type { Boundary } from './hebcal'
 import { checkKsym, readHebcalPublication } from './providers'
 import { compare } from './resolve'
+import { nextCheck, retrieval } from './maintenance'
 
 type Provider = 'hebcal' | 'ksym'
 
@@ -24,9 +25,57 @@ export function effectiveTime(selected: string, key: Boundary, profile: ShabbatC
 
 export function createShabbatService(db: AppDb, settings: SettingsService,
   request: Parameters<typeof readHebcalPublication>[0] = (url, init) => fetch(url, init),
-  now = () => DateTime.now()) {
+  now = () => DateTime.now(),
+  policy: { enabled: boolean; recurringKsym: boolean; signal: () => AbortSignal } = {
+    enabled: false, recurringKsym: false, signal: () => new AbortController().signal
+  }) {
   let pending: { token: string; snapshot: string; edits: Edit[] } | undefined
   let validating = false
+
+  function plan(profile: ShabbatConfig, local: DateTime): ScheduleView['maintenance'] {
+    const scope = scheduleScope(profile)
+    const enabled = policy.enabled && profile.ksym && profile.automaticKsym
+    const base = { enabled, permitted: policy.recurringKsym, complete: false }
+    if (!profile.ksym) return base
+    const row = db.select().from(periods).where(and(eq(periods.scope, scope),
+      gte(periods.entry, local.toISODate()!))).orderBy(periods.entry).limit(2).all()
+      .find(r => Date.parse(r.period.start) > local.toMillis())
+    if (!row) return base
+    const { entry, resolution } = row
+    const edits = db.select().from(overrides).where(and(eq(overrides.scope, scope), eq(overrides.entry, entry))).all()
+    const complete = (['start', 'end'] as const).every(k => edits.some(e => e.boundary === k) ||
+      (!!resolution.cache.times[k] && !resolution.cache.quarantine[k]))
+    const start = edits.find(e => e.boundary === 'start')?.instant ?? resolution.start.selected?.at
+    if (!start) return base
+    const cutoff = Math.min(Date.parse(row.period.start), Date.parse(start) - profile.before * 60_000)
+    const next = enabled && policy.recurringKsym
+      ? nextCheck(start, complete, local, retrieval(settings, 'ksym', scope, entry), cutoff) : undefined
+    return { ...base, entry, complete, nextCheck: next ? DateTime.fromMillis(next, { zone: profile.tzid }).toISO()! : undefined }
+  }
+
+  async function maintain() {
+    if (!policy.enabled || validating || policy.signal().aborted) return
+    const profile = settings.getAll().shabbat
+    if (!profile.automaticRequested && !(profile.ksym && profile.automaticKsym && policy.recurringKsym)) return
+    const local = now().setZone(profile.tzid)
+    const scope = scheduleScope(profile)
+    const upcoming = plan(profile, local)
+    if (upcoming.entry && upcoming.nextCheck && Date.parse(upcoming.nextCheck) <= local.toMillis()) {
+      return run({ action: 'validate', provider: 'ksym', year: Number(upcoming.entry.slice(0, 4)) })
+    }
+    // Schedules are keyed by entry year. Include a possible December carry-over.
+    const years = new Set([local.year, local.minus({ days: 3 }).year, local.plus({ days: 45 }).year])
+    for (const year of years) {
+      if (year < 2000 || year > 2100) continue
+      const coverage = db.select({ saved: count(), expected: sql<number>`json_array_length(${publications.payload})` })
+        .from(periods).innerJoin(publications, eq(periods.hebcalId, publications.id))
+        .where(and(eq(periods.scope, scope), like(periods.entry, year + '-%')))
+        .groupBy(periods.hebcalId).all()
+      if (coverage.length === 1 && coverage[0].saved === coverage[0].expected) continue
+      if (retrieval(settings, 'hebcal', scope, String(year)).earliest > local.toMillis()) continue
+      return run({ action: 'validate', provider: 'hebcal', year })
+    }
+  }
 
   async function run(req: ShabbatRequest): Promise<ScheduleView> {
     const profile = settings.getAll().shabbat
@@ -85,63 +134,84 @@ export function createShabbatService(db: AppDb, settings: SettingsService,
         warnings.push('Coverage ends soon. Check the next entry year.')
       }
       if (list.some(p => !p.end.selected)) warnings.push('Exit under review. Set an explicit exit before use.')
-      return { year, today: local.toISODate()!, periods: list, status, warnings }
+      return { year, today: local.toISODate()!, periods: list, status, warnings, maintenance: plan(profile, local) }
     }
 
     async function validate(provider: Provider) {
       const existing = rows()
-      const id = randomUUID()
-      const publication = { id, scope, provider, profile }
-      const unchanged = () => {
-        if (JSON.stringify(settings.getAll().shabbat) !== JSON.stringify(profile)) {
-          throw invalid('Settings changed during validation. Try again.')
-        }
+      const row = existing.find(r => DateTime.fromISO(r.period.start) > local)
+      if (provider === 'ksym' && (!profile.ksym || !row || DateTime.fromISO(row.period.start) > local.plus({ days: 7 }))) {
+        throw invalid('Enable KSYM and validate a year with an entry in the next seven days.')
       }
-      if (provider === 'hebcal') {
-        // Group by the evening of entry, including December 31 entries.
-        const result = await readHebcalPublication(request, year + '-01-02', (year + 1) + '-01-01', profile)
-        unchanged()
-        const payload = result.periods.filter(p => p.start.startsWith(year + '-'))
-        if (!payload.length || existing.some(r => !payload.some(p =>
-          p.start.startsWith(r.entry) && p.end.startsWith(r.period.end.slice(0, 10))))) {
-          throw invalid('Calendar structure changed. Previous schedule retained.')
-        }
-        db.transaction(tx => {
-          tx.insert(publications).values({ ...publication, payload, publishedAt: result.publishedAt,
-            retrievedAt: now().toUTC().toISO()! }).run()
-          for (const period of payload) {
-            const entry = period.start.slice(0, 10)
-            const old = existing.find(r => r.entry === entry)
-            const resolution = compare(period, { cached: old?.ksymId ? old.resolution.cache : undefined })
-            const update = { hebcalId: id, period, resolution }
-            tx.insert(periods).values({ scope, entry, ...update })
-              .onConflictDoUpdate({ target: [periods.scope, periods.entry], set: update }).run()
+      const target = provider === 'hebcal' ? String(year) : row!.entry
+      const record = retrieval(settings, provider, scope, target)
+      const signal = policy.signal()
+      signal.throwIfAborted()
+      if (record.blockedUntil > local.toMillis()) throw invalid('Provider rate limit. Try again later.')
+      if ((record.state.freshUntil ?? 0) > local.toMillis() && record.state.success) return
+      const manual = provider === 'ksym' && row ? edits().find(e => e.entry === row.entry && e.boundary === 'start') : undefined
+      const entryTime = provider === 'ksym' ? manual?.instant ?? row?.resolution.start.selected?.at : undefined
+      await record.run(request, signal, now, entryTime, async transport => {
+        const id = randomUUID()
+        const publication = { id, scope, provider, profile }
+        const unchanged = () => {
+          signal.throwIfAborted()
+          policy.signal().throwIfAborted()
+          if (JSON.stringify(settings.getAll().shabbat) !== JSON.stringify(profile)) {
+            throw invalid('Settings changed during validation. Try again.')
           }
-          settings.deleteRaw(errorKey(provider))
-        })
-      } else {
-        if (!profile.ksym) throw invalid('Enable manual KSYM validation first')
-        const row = existing.find(r => DateTime.fromISO(r.period.start) > local)
-        if (!row || DateTime.fromISO(row.period.start) > local.plus({ days: 7 })) {
-          throw invalid('Validate Hebcal and choose a year with an entry in the next seven days.')
         }
-        const checked = await checkKsym(request, row.period, local, { cached: row.resolution.cache })
-        unchanged()
-        if (checked.status !== 'compared' || !Object.keys(checked.publication.times).length &&
-            !Object.keys(checked.publication.quarantine).length) throw invalid('No matching KSYM publication')
-        const payload = checked.publication
-        if (row.ksymId) {
-          const previous = db.select().from(publications).where(eq(publications.id, row.ksymId)).get()
-          if (previous?.publishedAt && previous.publishedAt > payload.publishedAt) throw invalid('Older KSYM publication')
+        if (provider === 'hebcal') {
+          // Group by the evening of entry, including December 31 entries.
+          const result = await readHebcalPublication(transport, year + '-01-02', (year + 1) + '-01-01', profile)
+          unchanged()
+          const payload = result.periods.filter(p => p.start.startsWith(year + '-'))
+          if (!payload.length || existing.some(r => !payload.some(p =>
+            p.start.startsWith(r.entry) && p.end.startsWith(r.period.end.slice(0, 10))))) {
+            throw invalid('Calendar structure changed. Previous schedule retained.')
+          }
+          db.transaction(tx => {
+            tx.insert(publications).values({ ...publication, payload, publishedAt: result.publishedAt,
+              retrievedAt: now().toUTC().toISO()! }).run()
+            for (const period of payload) {
+              const entry = period.start.slice(0, 10)
+              const old = existing.find(r => r.entry === entry)
+              const resolution = compare(period, { cached: old?.ksymId ? old.resolution.cache : undefined })
+              const update = { hebcalId: id, period, resolution }
+              tx.insert(periods).values({ scope, entry, ...update })
+                .onConflictDoUpdate({ target: [periods.scope, periods.entry], set: update }).run()
+            }
+            settings.deleteRaw(errorKey(provider))
+          })
+        } else {
+          if (!row) throw invalid('No upcoming period')
+          const checked = await checkKsym(transport, row.period, local, { cached: row.resolution.cache }, record.state)
+          unchanged()
+          if (checked.status === 'unchanged' && row.ksymId) {
+            db.transaction(tx => {
+              tx.update(publications).set({ retrievedAt: now().toUTC().toISO()! })
+                .where(eq(publications.id, row.ksymId!)).run()
+              settings.deleteRaw(errorKey(provider))
+            })
+            return
+          }
+          if (checked.status !== 'compared' || !Object.keys(checked.publication.times).length &&
+              !Object.keys(checked.publication.quarantine).length) throw invalid('No matching KSYM publication')
+          const payload = checked.publication
+          if (row.ksymId) {
+            const previous = db.select().from(publications).where(eq(publications.id, row.ksymId)).get()
+            if (previous?.publishedAt && Date.parse(previous.publishedAt) > Date.parse(payload.publishedAt)) throw invalid('Older KSYM publication')
+          }
+          db.transaction(tx => {
+            tx.insert(publications).values({ ...publication, payload, publishedAt: payload.publishedAt,
+              retrievedAt: now().toUTC().toISO()! }).run()
+            tx.update(periods).set({ ksymId: id, resolution: checked.result })
+              .where(and(eq(periods.scope, scope), eq(periods.entry, row.entry))).run()
+            settings.deleteRaw(errorKey(provider))
+          })
+          Object.assign(record.state, checked.validators)
         }
-        db.transaction(tx => {
-          tx.insert(publications).values({ ...publication, payload, publishedAt: payload.publishedAt,
-            retrievedAt: now().toUTC().toISO()! }).run()
-          tx.update(periods).set({ ksymId: id, resolution: checked.result })
-            .where(and(eq(periods.scope, scope), eq(periods.entry, row.entry))).run()
-          settings.deleteRaw(errorKey(provider))
-        })
-      }
+      })
     }
 
     function write(changes: Edit[], source: 'manual' | 'imported') {
@@ -199,5 +269,5 @@ export function createShabbatService(db: AppDb, settings: SettingsService,
     return view()
   }
 
-  return { run }
+  return { run, maintain }
 }

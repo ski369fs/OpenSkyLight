@@ -3,7 +3,7 @@ import { hebcalUrl, localInstant, modiin, parseHebcal, type Observance } from '.
 import { ksymUrl, parseKsym } from './ksym'
 import { compare, type ResolutionOptions } from './resolve'
 
-// Transport must be supplied explicitly. There is no scheduler or default live client.
+// The caller owns the network gate, rate limits and persistence.
 type Request = (url: string, init: RequestInit) => Promise<Response>
 
 async function body(response: Response, mime: string, limit: number): Promise<string> {
@@ -50,7 +50,7 @@ interface Validators {
   lastModified?: string
 }
 
-// One manual comparison only. No retries (including on 429), no background requests.
+// One comparison per invocation. Never retry inside the transport.
 export async function checkKsym(
   request: Request,
   period: Observance,
@@ -69,7 +69,9 @@ export async function checkKsym(
   if (options.cached && validators.lastModified) headers['If-Modified-Since'] = validators.lastModified
   try {
     const response = await request(ksymUrl, { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) })
-    if (response.status === 304 && options.cached) return { result: previous, status: 'unchanged' as const }
+    if (response.status === 304 && options.cached && Object.keys(headers).length) {
+      return { result: previous, status: 'unchanged' as const }
+    }
     const publication = parseKsym(await body(response, 'text/html', 256_000), period, now)
     const result = compare(period, { ...options, publication })
     return {
