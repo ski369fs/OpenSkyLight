@@ -47,7 +47,7 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
     </label>
   return <details className={panel}>
     <summary className="cursor-pointer text-lg font-bold">Location, providers & timing</summary>
-    {toggle('automaticRequested', 'Request automatic mode (preference only)')}
+    {toggle('automaticRequested', 'Automatic Shabbat and Yom Tov mode')}
     <div className="grid grid-cols-2 gap-4">
       {number('before', 'Activate before entry (min)')}
       {number('after', 'Resume after exit (min)')}
@@ -93,7 +93,7 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
 }
 
 export function ShabbatTab() {
-  const { data: state } = useQuery({
+  const { data: state, refetch: refreshState } = useQuery({
     queryKey: ['observance'], queryFn: () => ipcInvoke('settings:observance', undefined)
   })
   const { data } = useSettings()
@@ -110,6 +110,7 @@ export function ShabbatTab() {
       if (config) await mutation.mutateAsync({ shabbat: config })
       const result = await ipcInvoke('settings:shabbat', req)
       setView(result)
+      void refreshState()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Schedule unavailable')
       setView(v => v && { ...v, preview: undefined })
@@ -141,8 +142,8 @@ export function ShabbatTab() {
     <div className={row}>
       <div><strong>{config.geonameid === 282926 ? 'Modi’in' : config.geonameid} · {config.tzid} · {config.israel ? 'Israel' : 'Diaspora'}</strong>
         <p>{state && state.phase !== 'disabled'
-          ? 'Isolated controller test · ' + state.phase + (state.reason ? ' · ' + state.reason : '')
-          : 'Preview only · Automatic activation is disabled'}</p></div>
+          ? 'Automatic activation · ' + state.phase + (state.reason ? ' · ' + state.reason : '')
+          : 'Automatic activation is disabled'}</p></div>
       <div className={row}>
         <BigButton variant="ghost" disabled={year <= 2000} onClick={() => move(year - 1)}>Previous</BigButton>
         <strong>{year}</strong>

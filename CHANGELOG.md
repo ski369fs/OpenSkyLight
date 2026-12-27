@@ -1,5 +1,12 @@
 # Family changelog
 
+## family-v1.1.0 — Release candidate
+
+- Enable automatic Shabbat and Yom Tov mode in Settings. It starts off by default. Consecutive holy days share one continuous interval. New profiles enter five minutes early and resume at the selected ending time. Saved margins and display preferences take precedence.
+- Maintain Hebcal coverage, retain validated local times and support date-specific overrides and CSV imports. Recurring KSYM retrieval remains permission-gated.
+- Restore frozen observances after restart, pause calendar sync and restrict interaction during observance. Emergency recovery uses the existing parent PIN when configured or explicit confirmation otherwise.
+- Back up the complete stopped profile before migration 002. Follow the [upgrade and rollback procedure](DEPLOYMENT.md#family-v110-upgrade-and-rollback). The upstream version remains 0.8.0.
+
 ## family-v1.0.4 — 2026-12-26
 
 Deployed from `474549928690865c3830c64a3aff0591b93194f9`. See the [production record](DEPLOYMENT.md) for verification and rollback details.

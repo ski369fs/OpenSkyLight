@@ -68,7 +68,6 @@ export function nextInterval(db: AppDb, profile: ShabbatConfig, ms: number, dism
 }
 
 export interface ControllerOptions {
-  development: boolean
   settings: SettingsService
   auth: AuthService
   find: (profile: ShabbatConfig, ms: number, dismissed?: string) => Interval | undefined
@@ -90,7 +89,7 @@ export interface ObservanceController {
 }
 
 export function createObservanceController(options: ControllerOptions): ObservanceController {
-  const { settings, development, auth, find, publish, clock = Date.now, monotonic = () => performance.now() } = options
+  const { settings, auth, find, publish, clock = Date.now, monotonic = () => performance.now() } = options
   let state: ObservanceState = { phase: 'disabled' }
   let record: Checkpoint = { at: 0 }
   let previous: { wall: number; tick: number } | undefined
@@ -98,13 +97,11 @@ export function createObservanceController(options: ControllerOptions): Observan
   let network = new AbortController()
   let recovery: { stage: 'holding' | 'pin' | 'repeat' | 'confirm'; since: number } | undefined
   const paused = () => state.phase === 'active' || state.phase === 'hold'
-  if (development) {
-    try {
-      const raw = settings.getRaw(key)
-      if (raw) record = checkpoint.parse(JSON.parse(raw))
-    } catch {
-      record.fault = 'storage'
-    }
+  try {
+    const raw = settings.getRaw(key)
+    if (raw) record = checkpoint.parse(JSON.parse(raw))
+  } catch {
+    record.fault = 'storage'
   }
 
   function update(next: ObservanceState) {
@@ -145,10 +142,16 @@ export function createObservanceController(options: ControllerOptions): Observan
   }
 
   function evaluate(): ObservanceState {
-    if (!development) return state
     const ms = clock()
     const tick = monotonic()
     try {
+      const { shabbat: profile, weather, temperatureUnit } = settings.getAll()
+      // A frozen interval or pending recovery survives preference changes.
+      if (!profile.automaticRequested && !record.active && !record.fault) {
+        previous = undefined
+        if (state.phase === 'disabled') return state
+        return persist({ phase: 'disabled' }, 0)
+      }
       // Wall time determines boundaries. Elapsed time detects clock corrections.
       const drift = previous ? ms - previous.wall - (tick - previous.tick) : 0
       // Across a cold boot no monotonic baseline can distinguish downtime from a forward jump.
@@ -168,7 +171,6 @@ export function createObservanceController(options: ControllerOptions): Observan
         record.active = undefined
         record.weather = undefined
       }
-      const { shabbat: profile, weather, temperatureUnit } = settings.getAll()
       if (!profile.automaticRequested) return persist({ phase: 'disabled' }, ms)
       const interval = find(profile, ms, record.dismissed)
       if (!interval || interval.entry === record.dismissed) return persist({ phase: 'uncovered' }, ms)
@@ -183,7 +185,7 @@ export function createObservanceController(options: ControllerOptions): Observan
   }
 
   function pendingRecovery(stage: NonNullable<typeof recovery>['stage']) {
-    if (!development || !paused() || recovery?.stage !== stage) return false
+    if (!paused() || recovery?.stage !== stage) return false
     const elapsed = monotonic() - recovery.since
     return elapsed >= (stage === 'holding' ? 4000 : 0) && elapsed < 30_000
   }
@@ -193,7 +195,7 @@ export function createObservanceController(options: ControllerOptions): Observan
       recovery = undefined
       return null
     }
-    if (!development || !paused()) throw invalid('Recovery unavailable')
+    if (!paused()) throw invalid('Recovery unavailable')
     if (action === 'start') {
       recovery = { stage: 'holding', since: monotonic() }
       return null
@@ -232,7 +234,7 @@ export function createObservanceController(options: ControllerOptions): Observan
   }
 
   function signal() {
-    if (development) evaluate()
+    evaluate()
     return network.signal
   }
 

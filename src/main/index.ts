@@ -2,6 +2,7 @@ import { app, BrowserWindow, powerMonitor } from 'electron'
 import { familyVersion } from '../../package.json'
 import { basename, dirname, join, resolve } from 'path'
 import { tmpdir } from 'node:os'
+import { realpathSync } from 'node:fs'
 import { DateTime } from 'luxon'
 import { openDatabase } from './db/client'
 import { createSettingsService } from './services/settingsService'
@@ -64,15 +65,16 @@ if (!gotLock) {
     const settings = createSettingsService(db)
     const auth = createAuthService(settings)
     const profile = resolve(app.getPath('userData'))
-    const development = !app.isPackaged && process.env.OSL_OBSERVANCE_TEST === '1' &&
+    const isolatedTest = !app.isPackaged && !process.argv.includes('--kiosk') && process.env.OSL_OBSERVANCE_TEST === '1' &&
       !!process.env.OSL_USER_DATA && dirname(profile) === resolve(tmpdir()) &&
-      /^osl-shabbat-[a-zA-Z0-9]+$/.test(basename(profile))
+      /^osl-shabbat-[a-zA-Z0-9]+$/.test(basename(profile)) &&
+      realpathSync(profile) === join(realpathSync(tmpdir()), basename(profile))
     const kiosk = createKiosk({ settings, broadcast })
-    const previewAt = development && process.env.OSL_OBSERVANCE_PREVIEW_AT
+    const previewAt = isolatedTest && process.env.OSL_OBSERVANCE_PREVIEW_AT
     const previewOffset = previewAt ? Date.parse(previewAt) - Date.now() : 0
     const clock = () => Date.now() + previewOffset
     const observance = createObservanceController({
-      settings, auth, development, clock, previewOffset,
+      settings, auth, clock, previewOffset,
       find: (config, ms, dismissed) => nextInterval(db, config, ms, dismissed),
       publish: state => {
         const active = !!state.display
@@ -93,11 +95,11 @@ if (!gotLock) {
     const forecast = createObservanceWeather(settings, weather, observance, clock)
     const paused = () => observance.signal().aborted
     const shabbat = createShabbatService(db, settings, undefined, undefined, {
-      enabled: development && !previewAt,
+      enabled: !previewAt,
       recurringKsym: false, // Requires separate site permission and release approval.
       signal: observance.signal
     })
-    if (development) {
+    {
       let timer: NodeJS.Timeout
       const evaluate = () => {
         clearTimeout(timer)
@@ -124,7 +126,7 @@ if (!gotLock) {
     app.on('will-quit', () => cameraService.shutdown())
     const choresService = createChoresService(db, deviceTz)
     const googleAuth = createGoogleAuth(db, settings, paused)
-    const googleSync = createGoogleSync({ db, auth: googleAuth, deviceTz, signal: development ? observance.signal : undefined })
+    const googleSync = createGoogleSync({ db, auth: googleAuth, deviceTz, signal: observance.signal })
     const outbox = createOutboxWorker({
       db,
       sync: googleSync,

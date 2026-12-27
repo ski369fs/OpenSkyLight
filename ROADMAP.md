@@ -1,6 +1,6 @@
 # Family release roadmap
 
-Production runs `family-v1.0.4` from `474549928690865c3830c64a3aff0591b93194f9` as of 26 December 2026. See the [deployment record](DEPLOYMENT.md). The next milestone is `family-v1.1.0`, automatic Shabbat and Yom Tov mode.
+Production runs `family-v1.0.4` from `474549928690865c3830c64a3aff0591b93194f9` as of 26 December 2026. See the [deployment record](DEPLOYMENT.md). `family-v1.1.0` is in release preparation. The next development priority is `family-v1.2.0` Companion Local/Remote Automatic Connection Failover.
 
 ## family-v1.0.3 — Security and dependency maintenance
 
@@ -88,7 +88,7 @@ The final revision passed Windows and Linux CI, Synology offline verification wi
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
-Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. Automatic activation remains unavailable in ordinary installations.
+Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. The current candidate enables real-time activation only on explicit Settings opt-in. New and upgraded v1.0.4 profiles default to off. See [upgrade and rollback](DEPLOYMENT.md#family-v110-upgrade-and-rollback).
 
 ### Phase 3 — Schedule administration
 
@@ -98,7 +98,7 @@ Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate
 
 ### Phase 4 — Isolated controller review
 
-The main process evaluates grouped intervals before the first window opens in an explicitly isolated test profile. [Recovery and service coordination](DEPLOYMENT.md#isolated-observance-controller) cover frozen boundaries, clock faults, administrative recovery and cached forecasts. Production activation requires separate approval.
+The main process evaluates grouped intervals before the first window opens in all profiles. [Recovery and service coordination](DEPLOYMENT.md#isolated-observance-controller) cover frozen boundaries, clock faults, administrative recovery and cached forecasts. Only disposable test profiles can simulate time.
 
 [Phase 4 hosted CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52013305316) passed at `2ef6366d8f91e181e63c9d5af88470fe904ba8c6` on Windows and Linux. Each job passed 251 unit tests, all 13 offline suites and packaged smoke checks. A cold boot beyond the saved exit requires clock confirmation.
 
@@ -118,11 +118,11 @@ Reuse the controller wake-up, annual validation and provider cache for [isolated
 
 Automatic activation, calendar maintenance and normal restoration work with or without a parent PIN. Preserve the four-second upper-left gesture and ordinary restrictions in both cases. The main process requires the configured PIN twice or explicit confirmation when no PIN exists. Recovery does not change the PIN or open a parental unlock window. Settings, overrides and calendar imports retain the normal parental controls.
 
-Outstanding work includes hosted and Synology verification of both recovery paths and the zero-minute exit default, the full printed year including Yom Kippur, site permission for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
+The owner waived the remaining manual acceptance checks for this release. Physical checks of both recovery paths and zero-minute restoration remain unverified on the final build. Full-year printed comparison including Yom Kippur, trusted clock and power-loss recovery, backup restoration rehearsal and network isolation remain open. Recurring KSYM requires separate permission.
 
 ### Calendar approval
 
-Hebcal defines the Israeli observance dates. For each outer boundary independently, prefer a date-specific manual override, then validated KSYM data (including retained values), then Hebcal. The printed Modi'in community calendar is a validation reference only. Compare **every relevant entry in the full printed year** against Hebcal and Chabad and include KSYM where available. Record local date, observance, printed and provider entry/end times, provider settings, differences and resolutions. Include DST, Israel holidays and consecutive days. Keep the comparison records private. Require approval before automatic activation.
+Hebcal defines the Israeli observance dates. For each outer boundary independently, prefer a date-specific manual override, then validated KSYM data (including retained values), then Hebcal. The printed Modi'in community calendar is a validation reference only. Compare **every relevant entry in the full printed year** against Hebcal and Chabad and include KSYM where available. Record local date, observance, printed and provider entry/end times, provider settings, differences and resolutions. Include DST, Israel holidays and consecutive days. Keep the comparison records private. The owner approved making activation available by opt-in while this comparison remains incomplete.
 
 Run `node scripts/compare-shabbat.mjs` offline for the [public comparison samples](tests/fixtures/shabbat/README.md). The provisional Modi'in profile uses GeoNames 282926, Asia/Jerusalem, Israel, 22 minutes before sunset, 33 minutes after sunset and no elevation adjustment. Warn on differences and quarantine suspicious or conflicting times. Never release on an unresolved exit conflict.
 

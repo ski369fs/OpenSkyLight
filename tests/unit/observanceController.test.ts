@@ -78,7 +78,7 @@ async function fixture(at = '2026-12-25T10:00', enabled = true) {
   const { db, sqlite } = h
   const settings = createSettingsService(db)
   const auth = createAuthService(settings)
-  settings.set({ shabbat: config, weather: { label: 'Test', lat: 32, lon: 35 }, temperatureUnit: 'c' })
+  settings.set({ shabbat: enabled ? config : shabbatDefaults, weather: { label: 'Test', lat: 32, lon: 35 }, temperatureUnit: 'c' })
   let wall = ms(at)
   let elapsed = 0
   const clock = () => wall
@@ -88,7 +88,7 @@ async function fixture(at = '2026-12-25T10:00', enabled = true) {
   expect(schedule.periods.length).toBeGreaterThan(50)
   const publish = vi.fn()
   const boot = () => createObservanceController({
-    settings, auth, development: enabled, clock, monotonic: () => elapsed, publish,
+    settings, auth, clock, monotonic: () => elapsed, publish,
     find: (p, t, dismissed) => nextInterval(db, p, t, dismissed)
   })
   return { db, sqlite, auth, settings, boot, clock, provider, publish, service, schedule,
@@ -203,14 +203,16 @@ it('freezes the accepted interval through edits, loss of schedule, changed setti
   expect(restarted.evaluate().phase).toBe('disabled')
 })
 
-it('cannot activate via a preference, leftover snapshot or invalid clock outside the development gate', async () => {
+it('stays off without opt-in, then enters on save and recovers on restart without test controls', async () => {
   const f = await fixture('2026-12-25T20:00', false)
-  f.settings.setRaw('internal.observance.v1', '{')
-  f.jump(NaN)
   const c = f.boot()
   expect(c.evaluate()).toEqual({ phase: 'disabled' })
   expect(c.signal().aborted).toBe(false)
-  expect(f.publish).not.toHaveBeenCalled()
+  expect(f.settings.getRaw('internal.observance.v1')).toBeNull()
+  f.settings.set({ shabbat: { ...shabbatDefaults, automaticRequested: true } })
+  const active = c.evaluate()
+  expect(active).toMatchObject({ phase: 'active', interval: { before: 5, after: 0 } })
+  expect(f.boot().evaluate()).toEqual(active)
 })
 
 function hold(f: Awaited<ReturnType<typeof fixture>>, c: ReturnType<typeof f.boot>) {
