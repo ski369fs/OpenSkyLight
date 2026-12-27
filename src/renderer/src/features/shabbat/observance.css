@@ -51,7 +51,7 @@
   padding-right: .045em;
   color: #fff;
 }
-.observance time.meridiem { font-size: 14em; line-height: 1.27; }
+.observance time small { font-size: .34em; letter-spacing: normal; font-weight: 450; }
 .observance .civil { font-size: 2.68em; color: #eff2fa; font-weight: 600; }
 .observance .portion { font-size: 2.6em; color: var(--gold); margin-top: .28em; }
 .observance .ending { font: 420 3.3em/1.24 var(--font-display); margin-top: .6em; color: #ffeacc; }

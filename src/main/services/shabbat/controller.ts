@@ -108,10 +108,11 @@ export function createObservanceController(options: ControllerOptions): Observan
     if (next.phase === 'active' || next.phase === 'hold') {
       const display = { ...displayDefaults }
       try {
-        const profile = settings.getAll().shabbat
+        const { shabbat: profile, timeFormat } = settings.getAll()
         for (const k of Object.keys(display) as (keyof DisplayPreferences)[]) {
           Object.assign(display, { [k]: profile[k] })
         }
+        display.clock24 = profile.clock24 ?? (timeFormat === '24h')
       } catch {
         // A storage hold must still display with safe defaults.
       }

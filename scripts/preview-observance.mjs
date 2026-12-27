@@ -8,6 +8,8 @@ import { launchApp, newUserData, cleanupUserData } from './e2e-lib.mjs'
 const zone = 'Asia/Jerusalem'
 const scenarios = {
   shabbat: ['2026-12-25', null, true],
+  'shabbat-12h': ['2026-12-25', null, true],
+  'shabbat-24h': ['2026-12-25', null, true],
   cached: ['2026-12-25', null, true],
   holiday: ['2026-04-01', 'Pesach', false],
   combined: ['2026-09-25', 'Sukkot', true],
@@ -33,6 +35,9 @@ async function shot(page, name) {
   if (name !== 'settings') {
     const fits = () => page.evaluate(() => {
       const main = document.querySelector('[data-observance] main')
+      const clock = main.querySelector('time')
+      const suffix = clock.querySelector('small')
+      if (suffix && parseFloat(getComputedStyle(suffix).fontSize) >= parseFloat(getComputedStyle(clock).fontSize)) return false
       const candles = main.querySelector('.candles').getBoundingClientRect()
       const bottom = main.querySelector('section').getBoundingClientRect().bottom
       return candles.top >= 0 && bottom <= innerHeight && main.scrollWidth <= innerWidth &&
@@ -40,6 +45,9 @@ async function shot(page, name) {
     })
     await page.setViewportSize({ width: 1280, height: 800 })
     assert.ok(await fits(), name + ' must fit at 1280 × 800')
+    if (name.startsWith('shabbat-')) {
+      await page.screenshot({ path: 'shots/observance-' + name + '-1280.png', animations: 'disabled' })
+    }
     await size(page)
     assert.ok(await fits(), name + ' must fit at 1920 × 1080')
   }
@@ -90,6 +98,7 @@ function seed(name) {
     const save = (key, value) => db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)')
       .run(key, JSON.stringify(value))
     save('shabbat', { dimming: name === 'dimmed' ? 65 : 35 })
+    save('timeFormat', name.endsWith('-12h') ? '12h' : '24h')
     save('weather', null)
     save('temperatureUnit', 'c')
     save('internal.observance.v1', { at: now.toMillis(), active, weather: location })
@@ -111,7 +120,7 @@ async function preview(name) {
   try {
     await size(page)
     await page.locator('[data-observance]').waitFor()
-    const live = !['cached', 'hold', 'unavailable'].includes(name)
+    const live = !name.startsWith('shabbat-') && !['cached', 'hold', 'unavailable'].includes(name)
     // Only expose a configured location after installing the isolated provider fixture.
     await app.evaluate((_, { daily, live }) => {
       globalThis.forecastCalls = 0
@@ -139,6 +148,12 @@ async function preview(name) {
     if (name === 'unavailable') await page.getByText('Forecast unavailable').waitFor()
     else await page.locator(live ? '[data-weather="live"]' : '[data-weather="cached"]').waitFor()
     assert.equal(await app.evaluate(() => globalThis.forecastCalls), name === 'hold' ? 0 : 1)
+    if (name.startsWith('shabbat-')) {
+      const twelve = name.endsWith('-12h')
+      assert.equal(await page.locator('time').innerText(), twelve ? '8:18 PM' : '20:18')
+      assert.equal(await page.locator('.ending').innerText(), 'Shabbat ends Saturday at ' + (twelve ? '5:16 PM' : '17:16'))
+      assert.ok((await page.locator('.weather-note').innerText()).endsWith(twelve ? '4:03 PM' : '16:03'))
+    }
     await shot(page, name)
     if (name === 'transition') {
       await page.getByText('Shabbat Shalom').waitFor()

@@ -1,8 +1,13 @@
 import { z } from 'zod'
+import type { DateTime } from 'luxon'
+
+export function observanceTime(value: DateTime, clock24: boolean) {
+  return value.setLocale('en').toFormat(clock24 ? 'HH:mm' : 'h:mm a')
+}
 
 export const displayDefaults = {
   suppressInteraction: true, suppressSounds: true, suppressAlerts: true, keepAwake: true,
-  showWeather: true, liveWeather: true, showHebrew: true, showPortion: true, clock24: true, dimming: 35
+  showWeather: true, liveWeather: true, showHebrew: true, showPortion: true, clock24: false, dimming: 35
 }
 export type DisplayPreferences = typeof displayDefaults
 
@@ -15,7 +20,7 @@ export const shabbatConfig = z.strictObject({
   liveWeather: z.boolean().default(displayDefaults.liveWeather),
   showHebrew: z.boolean().default(true),
   showPortion: z.boolean().default(true),
-  clock24: z.boolean().default(true),
+  clock24: z.boolean().nullable().default(null),
   dimming: z.int().min(0).max(85).default(35),
   automaticRequested: z.boolean(),
   geonameid: z.int().positive().max(999999999),
@@ -42,6 +47,7 @@ export const shabbatConfig = z.strictObject({
 export type ShabbatConfig = z.infer<typeof shabbatConfig>
 export const shabbatDefaults: ShabbatConfig = {
   ...displayDefaults,
+  clock24: null,
   automaticRequested: false, geonameid: 282926, tzid: 'Asia/Jerusalem', israel: true,
   ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
 }

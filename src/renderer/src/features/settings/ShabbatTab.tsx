@@ -69,7 +69,14 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
         {toggle('suppressAlerts', 'Silence alarms & notifications')}
         {toggle('showHebrew', 'Hebrew greeting & date')}
         {toggle('showPortion', 'Weekly Torah portion')}
-        {toggle('clock24', '24-hour clock')}
+        <label className={row}>Clock format
+          <select className={field} value={draft.clock24 === null ? 'dashboard' : draft.clock24 ? '24h' : '12h'}
+            onChange={e => set({ ...draft, clock24: e.target.value === 'dashboard' ? null : e.target.value === '24h' })}>
+            <option value="dashboard">Use dashboard</option>
+            <option value="12h">12-hour</option>
+            <option value="24h">24-hour</option>
+          </select>
+        </label>
         {toggle('showWeather', 'Show weather')}
         {toggle('liveWeather', 'Allow live Open-Meteo updates')}
         <label>Dim display · {draft.dimming}%

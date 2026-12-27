@@ -10,7 +10,7 @@ import { createObservanceWeather } from '../../src/main/services/shabbat/weather
 import { createWeatherService } from '../../src/main/services/weatherService'
 import { createIcsSync } from '../../src/main/sync/icsSync'
 import { createSyncManager } from '../../src/main/sync/scheduler'
-import { shabbatConfig, shabbatDefaults } from '../../src/shared/shabbat'
+import { observanceTime, shabbatConfig, shabbatDefaults } from '../../src/shared/shabbat'
 import { calendar } from '../fixtures/shabbat/data'
 
 const zone = 'Asia/Jerusalem'
@@ -24,8 +24,27 @@ it('loads earlier profiles with conservative display defaults and validates pers
   expect(shabbatConfig.parse(old)).toEqual(shabbatDefaults)
   expect(shabbatConfig.parse(old)).toMatchObject({ suppressAlerts: true, suppressSounds: true,
     suppressInteraction: true, showWeather: true, liveWeather: true, keepAwake: true,
-    showHebrew: true, showPortion: true, clock24: true, dimming: 35 })
+    showHebrew: true, showPortion: true, clock24: null, dimming: 35 })
   expect(shabbatConfig.safeParse({ ...old, dimming: 101 }).success).toBe(false)
+})
+
+it.each([
+  ['12h', null, false], ['24h', null, true], ['12h', true, true], ['24h', false, false]
+] as const)('resolves dashboard %s with saved clock override %s', async (timeFormat, clock24, expected) => {
+  const f = await fixture('2026-12-25T20:18')
+  f.settings.set({ timeFormat, shabbat: { ...config, clock24 } })
+  expect(f.boot().evaluate().display?.clock24).toBe(expected)
+  expect(f.settings.getAll().shabbat.clock24).toBe(clock24)
+  f.settings.set({ timeFormat: timeFormat === '12h' ? '24h' : '12h' })
+  expect(f.boot().evaluate().display?.clock24).toBe(clock24 ?? !expected)
+})
+
+it.each([
+  ['00:00', '12:00 AM'], ['12:00', '12:00 PM'], ['20:18', '8:18 PM'], ['17:16', '5:16 PM']
+])('formats observance time %s in both clock formats', (time, twelve) => {
+  const value = DateTime.fromISO('2026-12-25T' + time, { zone })
+  expect(observanceTime(value, false)).toBe(twelve)
+  expect(observanceTime(value, true)).toBe(time)
 })
 
 it('defaults to live weather, respects saved opt-out and keeps the calendar gate closed', async () => {

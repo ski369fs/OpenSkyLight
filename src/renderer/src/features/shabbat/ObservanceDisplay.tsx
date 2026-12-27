@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DateTime } from 'luxon'
-import { displayDefaults, type DisplayDay, type ObservanceState } from '@shared/shabbat'
+import { displayDefaults, observanceTime, type DisplayDay, type ObservanceState } from '@shared/shabbat'
 import { ipcInvoke } from '../../api/client'
 import { PinDialog } from '../../components/PinDialog'
 import { useTimers } from '../../stores/timerStore'
@@ -29,7 +29,7 @@ function conditions(code: number) {
   return 'Rain'
 }
 
-function Weather({ now, interactive }: { now: DateTime; interactive: boolean }) {
+function Weather({ now, interactive, clock24 }: { now: DateTime; interactive: boolean; clock24: boolean }) {
   const [more, setMore] = useState(false)
   const { data, isPending } = useQuery({
     queryKey: ['observance-weather', now.toISODate()],
@@ -62,7 +62,7 @@ function Weather({ now, interactive }: { now: DateTime; interactive: boolean }) 
         </div>
       })}
     </div>
-    <p className="weather-note" style={{ visibility: cached ? 'visible' : 'hidden' }}>Cached weather · {fetched.toFormat('ccc d LLL, HH:mm')}
+    <p className="weather-note" style={{ visibility: cached ? 'visible' : 'hidden' }}>Cached weather · {fetched.toFormat('ccc d LLL')}, {observanceTime(fetched, clock24)}
       {data.cached && !data.cached.complete && ' · Limited forecast'}</p>
   </div>
 }
@@ -125,7 +125,7 @@ export function ObservanceDisplay({ state }: { state: ObservanceState }) {
   const now = DateTime.fromMillis(ms + (state.previewOffset ?? 0), { zone, locale: 'en' })
   const [english, hebrew] = greeting(day)
   const subdued = /Yom Kippur/i.test(day?.holiday ?? '')
-  const clock = display.clock24 ? 'HH:mm' : 'h:mm a'
+  const [digits, meridiem] = observanceTime(now, display.clock24).split(' ')
   const last = interval?.days?.at(-1) ?? day
   const occasion = last?.holiday && last.shabbat ? 'Observance' :
     last?.shabbat ? 'Shabbat' : last?.holiday?.replace(/ (?:I{1,3}|\d{4})$/, '') ?? 'Observance'
@@ -155,7 +155,7 @@ export function ObservanceDisplay({ state }: { state: ObservanceState }) {
       <section>
         <h1 className={english.length > 19 ? 'long' : ''}>{english}</h1>
         {display.showHebrew && hebrew && <bdi className="blessing" lang="he" dir="rtl">{hebrew}</bdi>}
-        <time className={display.clock24 ? '' : 'meridiem'}>{state.reason === 'clock' ? '—:—' : now.toFormat(clock)}</time>
+        <time>{state.reason === 'clock' ? '—:—' : <>{digits}{meridiem && <small> {meridiem}</small>}</>}</time>
         {state.reason !== 'clock' && <p className="civil">{now.toFormat('cccc, LLLL d, yyyy')}
           {display.showHebrew && <> · <bdi lang="he" dir="rtl">{hebrewDate}</bdi></>}</p>}
         {display.showPortion && day?.portion && <p className="portion">{day.portion}</p>}
@@ -163,10 +163,10 @@ export function ObservanceDisplay({ state }: { state: ObservanceState }) {
           Observance held · {state.reason === 'clock' ? 'Verify local time' : state.reason === 'exit' ? 'Exit needs review' : 'Review saved schedule'}
         </div> : published && resume && (
           <div className="ending">
-            {occasion} ends {published.setLocale('en').toFormat('cccc')} at {published.setLocale('en').toFormat(clock)}
+            {occasion} ends {published.setLocale('en').toFormat('cccc')} at {observanceTime(published, display.clock24)}
           </div>
         )}
-        {display.showWeather && state.reason !== 'clock' && <Weather now={now} interactive={!display.suppressInteraction} />}
+        {display.showWeather && state.reason !== 'clock' && <Weather now={now} interactive={!display.suppressInteraction} clock24={display.clock24} />}
         {!display.suppressAlerts && ringing && <p>Timer finished</p>}
         {!display.suppressAlerts && notice && <p>{notice}</p>}
       </section>

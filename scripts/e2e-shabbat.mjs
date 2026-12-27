@@ -209,8 +209,8 @@ async function checkBoundaries() {
         assert.equal(settings.data.shabbat.after, 5)
       } else {
         await page.getByText('Shabbat Shalom').waitFor()
-        assert.equal(await page.locator('.ending').innerText(), 'Shabbat ends Saturday at 17:16')
-        assert.equal(await page.getByText(/Resume|17:21/).count(), 0)
+        assert.equal(await page.locator('.ending').innerText(), 'Shabbat ends Saturday at 5:16 PM')
+        assert.equal(await page.getByText(/Resume|17:21|5:21 PM/).count(), 0)
         const state = await page.evaluate(() => window.osl.invoke('settings:observance'))
         assert.equal(state.data.interval.end.slice(11, 16), '17:21')
       }
