@@ -81,7 +81,7 @@ it('migrates synthetic v1 data, fills older settings and retains accepted data o
   const saved = await reopened.run(view)
   expect(saved.periods.at(-1)).toMatchObject({
     start: { source: 'manual', effective: '2026-12-25T16:08:00+02:00' },
-    end: { source: 'ksym', effective: '2026-12-26T17:21:00+02:00' }
+    end: { source: 'ksym', selected: '2026-12-26T17:16:00+02:00', effective: '2026-12-26T17:16:00+02:00' }
   })
   expect(saved.status.ksym.lastSuccess).toBeTruthy()
   expect(reopened.request).not.toHaveBeenCalled()

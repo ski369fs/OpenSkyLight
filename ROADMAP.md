@@ -92,7 +92,7 @@ Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.co
 
 ### Phase 3 — Schedule administration
 
-Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate a year explicitly, compare individual boundaries, review conflicts and preview CSV changes. Keep provider snapshots, grouped periods and date-specific edits separate from calendar events. Preserve validated KSYM times on failed retrieval and keep disputed exits blocked until resolved. Provisional five-minute activation and resume margins affect the preview only.
+Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate a year explicitly, compare individual boundaries, review conflicts and preview CSV changes. Keep provider snapshots, grouped periods and date-specific edits separate from calendar events. Preserve validated KSYM times on failed retrieval and keep disputed exits blocked until resolved. Default to activation five minutes before entry and resume at the selected final exit (zero minutes after). Both margins remain configurable. Preserve saved values and frozen intervals.
 
 [Phase 3 hosted CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52011111316) passed at `7ba8674ac85a9109fef7eb67a0ce90f2deabe9f7` on Windows and Linux, including 228 unit tests, all 13 offline suites and packaged smoke tests. The Windows dependency audit remains informational.
 
@@ -112,7 +112,13 @@ The isolated [display preview](DEPLOYMENT.md#observance-display-preview) uses th
 
 Reuse the controller wake-up, annual validation and provider cache for [isolated calendar maintenance](DEPLOYMENT.md#calendar-maintenance-acceptance). Keep automatic KSYM retrieval opt-in and independently permission-gated. Retain manual validation and independent boundary provenance. Recheck pending coverage after restart, resume or an outage without replaying every missed opportunity.
 
-Outstanding work includes the full printed year including Yom Kippur, site permission for recurring KSYM access, hosted and isolated Docker verification of maintenance, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
+[Maintenance CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52077162341) passed on Windows and Linux at `5f7dc1483ae672ccbff96db9f47d0e536429bb39`. The owner confirmed [Synology acceptance](DEPLOYMENT.md#calendar-maintenance-acceptance) before the zero-minute exit default changed.
+
+### Optional parent PIN
+
+Automatic activation, calendar maintenance and normal restoration work with or without a parent PIN. Preserve the four-second upper-left gesture and ordinary restrictions in both cases. The main process requires the configured PIN twice or explicit confirmation when no PIN exists. Recovery does not change the PIN or open a parental unlock window. Settings, overrides and calendar imports retain the normal parental controls.
+
+Outstanding work includes hosted and Synology verification of both recovery paths and the zero-minute exit default, the full printed year including Yom Kippur, site permission for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
 
 ### Calendar approval
 
@@ -134,7 +140,20 @@ Support annual schedule imports with a preview, timezone and date checks, duplic
 - Make touch suppression configurable. Silence notifications, alarms and timers. Coordinate with kiosk sleep and screensaver behavior. Verify normal behavior returns only after final exit.
 - Simulate entry, exit, overrides, offline restart, DST and consecutive Shabbat/Yom Tov transitions before rollout.
 
-## family-v1.2.0 — Weather enhancements
+## family-v1.2.0 — Companion Local/Remote Automatic Connection Failover
+
+Proposed branch `feature/companion-failover`
+
+Let the companion move between home Wi-Fi and cellular data without asking users to select a network. Before choosing an implementation, review the existing PWA architecture, iOS restrictions, browser origins, CORS, mixed content, local network permissions and service worker behavior.
+
+- Allow a preferred local host and a remote HTTPS fallback in companion settings. Provide connection tests for each host and show Local, Remote, Connecting or Offline status. Preserve existing single-host configurations, pairing, authentication and companion functionality.
+- Verify that both endpoints identify the same trusted OpenSkyLight instance before sending credentials or pending operations. Reject mismatched or unverified endpoints. Secure remote companion access while keeping the unauthenticated noVNC dashboard private.
+- Prefer the local host when reachable. Switch automatically to the fallback when the primary is unreachable. Periodically retry the primary and switch back automatically when it recovers. Bound connection timeouts and use retry intervals with backoff.
+- Prevent lost or duplicated operations across transitions, including when a write succeeds but its acknowledgement is lost.
+
+Test on a physical iPhone over home Wi-Fi and cellular data. Switch networks in both directions during reads and writes. Verify status changes, recovery after both hosts are offline, automatic return to local service, rejection of an unrelated instance and exactly one application of each pending change.
+
+## family-v1.3.0 — Weather enhancements
 
 Proposed branch `feature/weather-enhancements`
 
@@ -144,7 +163,7 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 - Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
 - Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
 
-## family-v1.3.0 — Keyboard and Input Improvements
+## family-v1.4.0 — Keyboard and Input Improvements
 
 Proposed branch `feature/onscreen-keyboard`
 
@@ -162,7 +181,7 @@ Keep the cursor completely hidden on the Raspberry Pi kitchen touchscreen while 
 
 Accept when large English, Hebrew and numeric layouts open on eligible fields, switching preserves text and caret, mixed RTL/LTR editing works, and dialogs keep the active field visible. Verify physical typing, dismissal, PIN entry and phone input.
 
-## family-v1.4.0 — Kitchen recipe mode
+## family-v1.5.0 — Kitchen recipe mode
 
 Proposed branch `feature/recipe-mode`
 
@@ -172,7 +191,7 @@ Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. 
 
 Verify blocked destinations and redirects, oversized responses, malformed metadata, manual fallback, companion submission, RTL readability and offline reopening.
 
-## family-v1.5.0 — Advanced recipes
+## family-v1.6.0 — Recipe favorites, serving adjustments and timers
 
 Proposed branch `feature/advanced-recipes`
 
@@ -181,7 +200,7 @@ Proposed branch `feature/advanced-recipes`
 - Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
 - Investigate iPhone Share Sheet support and Shortcuts. Document tested compatibility and retain URL paste as a fallback.
 
-## family-v1.6.0 — Chores and tasks for multiple family members
+## family-v1.7.0 — Chores and tasks for multiple family members
 
 Research only. Investigate assigning one chore or task to several people on the kiosk and companion.
 

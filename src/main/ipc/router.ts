@@ -136,7 +136,7 @@ interface ChannelEntry {
 export type ChannelTable = Map<IpcChannel, ChannelEntry>
 
 const duringObservance = new Set<IpcChannel>([
-  'settings:observance', 'settings:authorizeRecovery', 'settings:recoverObservance',
+  'settings:observance', 'settings:recoveryHold', 'settings:authorizeRecovery', 'settings:recoverObservance',
   'weather:get', 'auth:lock', 'camera:stop'
 ])
 
@@ -206,13 +206,9 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('app:installUpdate', null, () => services.updater.quitAndInstall())
 
   handle('settings:observance', null, () => services.observance.evaluate())
-  handle('settings:authorizeRecovery', s.pinVerifySchema, ({ pin }) => {
-    if (!services.observance.paused() || !services.auth.pinSet()) return false
-    const valid = services.auth.verifyPin(pin)
-    services.auth.lock()
-    return valid
-  })
-  handle('settings:recoverObservance', s.pinVerifySchema, req => services.observance.recover(req.pin))
+  handle('settings:recoveryHold', s.recoveryHoldSchema, req => services.observance.recoveryHold(req.action))
+  handle('settings:authorizeRecovery', s.pinVerifySchema, req => services.observance.authorizeRecovery(req.pin))
+  handle('settings:recoverObservance', s.recoverySchema, req => services.observance.recover(req))
   handle('settings:shabbat', shabbatRequest, async req => {
     if (req.action === 'validate' && services.observance.signal().aborted) {
       throw new AppError('LOCKED', 'Calendar requests paused during observance')

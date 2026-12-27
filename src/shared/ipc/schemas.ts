@@ -248,4 +248,7 @@ export const citySearchSchema = z.object({ query: z.string().trim().min(2).max(8
 
 export const pinVerifySchema = z.object({ pin: z.string().regex(/^\d{4,8}$/) })
 
+export const recoveryHoldSchema = z.strictObject({ action: z.enum(['start', 'finish', 'cancel']) })
+export const recoverySchema = z.union([pinVerifySchema.strict(), z.strictObject({ confirm: z.literal(true) })])
+
 export const pinSetSchema = z.object({ pin: z.string().regex(/^\d{4,8}$/).nullable() })

@@ -40,11 +40,14 @@ async function check(restart) {
       await click('Reset end')
       await page.getByText('Exit · ksym').waitFor()
       await page.getByText('Entry · manual').waitFor()
-      const response = await page.evaluate(() => window.osl.invoke('auth:setPin', { pin: '1234' }))
-      assert.equal(response.ok, true)
       return
     }
     await page.getByText('Location, providers & timing').click()
+    assert.equal(await page.getByLabel('Activate before entry (min)').inputValue(), '5')
+    const margin = page.getByLabel('Resume after exit (min)')
+    assert.equal(await margin.inputValue(), '0')
+    await margin.fill('5')
+    await margin.fill('0')
     await page.getByRole('switch', { name: /Prefer KSYM/ }).click()
     const automatic = page.getByRole('switch', { name: 'Automatic KSYM retrieval' })
     assert.equal(await automatic.getAttribute('aria-checked'), 'false')
@@ -88,7 +91,7 @@ async function check(restart) {
   }
 }
 
-async function checkRecovery() {
+async function checkRecovery(withPin) {
   // Simulate a power interruption by seeding only the disposable profile while Electron is closed.
   const now = DateTime.now().setZone('Asia/Jerusalem')
   const start = now.minus({ days: 1 }).set({ hour: 17, minute: 0 }).startOf('minute')
@@ -164,10 +167,36 @@ async function checkRecovery() {
     assert.equal(await page.getByText('Parent PIN').count(), 0)
     assert.equal(await page.locator('[data-dashboard]').count(), 0)
     assert.equal((await invoke('settings:recoverObservance', { pin: '4321' })).ok, false)
+    assert.equal((await invoke('settings:recoverObservance', { confirm: true })).ok, false)
+    if (!withPin) {
+      for (const name of ['Cancel', 'Confirm']) {
+        await page.mouse.move(25, 25)
+        await page.mouse.down()
+        await page.getByText('End this observance early?').waitFor({ timeout: 8000 })
+        await page.mouse.up()
+        assert.equal(await page.getByText('Parent PIN').count(), 0)
+        assert.equal((await invoke('settings:recoverObservance', { confirm: false })).ok, false)
+        assert.equal((await invoke('settings:set', {})).error.code, 'LOCKED')
+        await page.getByRole('button', { name, exact: true }).click()
+        await page.getByText('End this observance early?').waitFor({ state: 'hidden' })
+        if (name === 'Cancel') {
+          assert.equal((await invoke('settings:observance')).data.phase, 'active')
+          assert.equal((await invoke('settings:recoverObservance', { confirm: true })).ok, false)
+        }
+      }
+      await page.locator('[data-dashboard]').waitFor()
+      assert.equal((await invoke('auth:getStatus')).data.pinSet, false)
+      // Configure only this disposable profile for the second, PIN-protected run.
+      assert.equal((await invoke('auth:setPin', { pin: '1234' })).ok, true)
+      console.log('PIN-free restrictions, cancellation and explicit recovery passed')
+      return
+    }
     await page.mouse.move(25, 25)
     await page.mouse.down()
     await page.getByText('Parent PIN').waitFor({ timeout: 8000 })
     await page.mouse.up()
+    assert.equal((await invoke('settings:recoverObservance', { confirm: true })).ok, false)
+    assert.equal((await invoke('settings:recoverObservance', { pin: '1234' })).ok, false)
     const enter = async pin => {
       for (const name of [...pin, 'OK']) await page.getByRole('button', { name, exact: true }).click()
     }
@@ -199,7 +228,7 @@ async function checkBoundaries() {
   }
   for (const [at, from, to] of [
     ['2026-12-25T16:07:52+02:00', '[data-dashboard]', '[data-observance=active]'],
-    ['2026-12-26T17:20:52+02:00', '[data-observance=active]', '[data-dashboard]']
+    ['2026-12-26T17:15:52+02:00', '[data-observance=active]', '[data-dashboard]']
   ]) {
     const { app, page } = await launchApp({ userData, env: { OSL_OBSERVANCE_TEST: '1', OSL_OBSERVANCE_PREVIEW_AT: at } })
     try {
@@ -210,13 +239,14 @@ async function checkBoundaries() {
         const settings = await page.evaluate(() => window.osl.invoke('settings:getAll'))
         assert.equal(settings.data.shabbat.automaticRequested, true)
         assert.equal(settings.data.shabbat.before, 5)
-        assert.equal(settings.data.shabbat.after, 5)
+        assert.equal(settings.data.shabbat.after, 0)
       } else {
         await page.getByText('Shabbat Shalom').waitFor()
         assert.equal(await page.locator('.ending').innerText(), 'Shabbat ends Saturday at 5:16 PM')
         assert.equal(await page.getByText(/Resume|17:21|5:21 PM/).count(), 0)
         const state = await page.evaluate(() => window.osl.invoke('settings:observance'))
-        assert.equal(state.data.interval.end.slice(11, 16), '17:21')
+        assert.equal(state.data.interval.end.slice(11, 16), '17:16')
+        assert.equal(state.data.interval.end, state.data.interval.publishedEnd)
       }
     } finally {
       await app.close()
@@ -228,7 +258,8 @@ async function checkBoundaries() {
 try {
   await check(false)
   await check(true)
-  await checkRecovery()
+  await checkRecovery(false)
+  await checkRecovery(true)
   await checkBoundaries()
   console.log('Shabbat settings, provider comparison, CSV, restart and independent reset passed')
 } finally {

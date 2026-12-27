@@ -85,7 +85,7 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
             value={draft.dimming} onChange={e => set({ ...draft, dimming: e.target.valueAsNumber })} />
         </label>
       </div>
-      <p className="mt-4 text-sm">Live weather is on by default. Saved forecasts are used offline or when live updates are off. Allowing input enables forecast details only. Recovery always requires the parent PIN.</p>
+      <p className="mt-4 text-sm">Live weather is on by default. Saved forecasts are used offline or when live updates are off. Allowing input enables forecast details only. Recovery requires two PIN entries if a parent PIN is set, or explicit confirmation otherwise.</p>
     </details>
     {!parsed.success && <p role="alert">{parsed.error.issues[0].message}</p>}
     <BigButton disabled={!parsed.success} onClick={() => save(draft)}>Save preferences</BigButton>

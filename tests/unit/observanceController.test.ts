@@ -21,7 +21,7 @@ const handles: ReturnType<typeof openDatabase>[] = []
 it('loads earlier profiles with conservative display defaults and validates persisted preferences', () => {
   const old = { automaticRequested: false, geonameid: 282926, tzid: zone, israel: true,
     ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5 }
-  expect(shabbatConfig.parse(old)).toEqual(shabbatDefaults)
+  expect(shabbatConfig.parse(old)).toEqual({ ...shabbatDefaults, after: 5 })
   expect(shabbatConfig.parse(old)).toMatchObject({ suppressAlerts: true, suppressSounds: true,
     suppressInteraction: true, showWeather: true, liveWeather: true, keepAwake: true,
     showHebrew: true, showPortion: true, clock24: null, dimming: 35 })
@@ -156,6 +156,37 @@ it.each([
   expect(f.boot().evaluate().phase).not.toBe('active')
 })
 
+it.each([false, true])('freezes consecutive days and restores at zero margin with PIN configured = %s', async pinSet => {
+  const f = await fixture('2026-05-21T10:00')
+  if (pinSet) {
+    f.auth.setPin('1234')
+    f.auth.lock()
+  }
+  f.settings.setRaw('shabbat', JSON.stringify({ automaticRequested: true }))
+  expect(f.settings.getAll().shabbat).toMatchObject({ before: 5, after: 0 })
+  const period = f.schedule.periods.find(p => p.entry === '2026-05-21')!
+  const entry = ms(period.start.selected!) - 5 * 60_000
+  const exit = ms(period.end.selected!)
+  const c = f.boot()
+  f.move(entry - 1)
+  expect(c.evaluate().phase).toBe('ready')
+  f.move(entry)
+  expect(c.evaluate()).toMatchObject({ phase: 'active', interval: {
+    after: 0, end: period.end.selected, publishedEnd: period.end.selected
+  } })
+  f.settings.set({ shabbat: { ...shabbatDefaults, automaticRequested: true, after: 5 } })
+  f.move(ms(period.transitions[0]))
+  const restarted = f.boot()
+  expect(restarted.evaluate()).toMatchObject({ phase: 'active', day: { shabbat: true }, interval: { after: 0 } })
+  f.move(exit - 1)
+  expect(restarted.signal().aborted).toBe(true)
+  f.move(exit)
+  expect(restarted.signal().aborted).toBe(false)
+  expect(f.settings.getAll().shabbat.after).toBe(5)
+  expect(f.auth.pinSet()).toBe(pinSet)
+  expect(f.auth.isUnlocked()).toBe(!pinSet)
+})
+
 it('freezes the accepted interval through edits, loss of schedule, changed settings and restart', async () => {
   const f = await fixture('2026-05-21T21:00')
   const state = f.boot().evaluate()
@@ -182,20 +213,78 @@ it('cannot activate via a preference, leftover snapshot or invalid clock outside
   expect(f.publish).not.toHaveBeenCalled()
 })
 
-it('distinguishes missing coverage from an unresolved exit and requires an explicit PIN for release', async () => {
+function hold(f: Awaited<ReturnType<typeof fixture>>, c: ReturnType<typeof f.boot>) {
+  c.recoveryHold('start')
+  f.move(f.clock() + 4000)
+  return c.recoveryHold('finish')
+}
+
+it('requires a complete hold and a fresh explicit confirmation without a PIN', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  const c = f.boot()
+  expect(c.evaluate().phase).toBe('active')
+  const confirm = () => c.recover({ confirm: true })
+  expect(confirm).toThrow()
+  c.recoveryHold('start')
+  f.move(f.clock() + 3999)
+  expect(() => c.recoveryHold('finish')).toThrow()
+  c.recoveryHold('cancel')
+  expect(confirm).toThrow()
+  expect(hold(f, c)).toBe('confirm')
+  expect(() => c.recover({ pin: '1234' })).toThrow()
+  f.move(f.clock() + 30000)
+  expect(confirm).toThrow()
+  expect(hold(f, c)).toBe('confirm')
+  c.recoveryHold('cancel')
+  expect(confirm).toThrow()
+  expect(hold(f, c)).toBe('confirm')
+  expect(confirm().phase).not.toBe('active')
+  expect(confirm).toThrow()
+  expect(f.auth.pinSet()).toBe(false)
+})
+
+it('rejects an outdated PIN-free confirmation when a PIN has since been set', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  const c = f.boot()
+  c.evaluate()
+  expect(hold(f, c)).toBe('confirm')
+  f.auth.setPin('1234')
+  f.auth.lock()
+  expect(() => c.recover({ confirm: true })).toThrow()
+  expect(c.paused()).toBe(true)
+})
+
+it('rechecks a clock hold without dismissing an active interval when no PIN is set', async () => {
+  const f = await fixture('2026-12-25T20:00')
+  const c = f.boot()
+  const active = c.evaluate()
+  f.jump(f.clock() + hour)
+  expect(c.evaluate().reason).toBe('clock')
+  expect(hold(f, c)).toBe('confirm')
+  expect(c.recover({ confirm: true })).toEqual(active)
+  expect(c.paused()).toBe(true)
+})
+
+it('requires both PIN entries for release from an unresolved exit when configured', async () => {
   const f = await fixture('2026-12-25T20:00')
   f.sqlite.exec("UPDATE shabbat_periods SET resolution=json_remove(resolution,'$.end.selected') WHERE entry='2026-12-25'")
   const c = f.boot()
   expect(c.evaluate()).toMatchObject({ phase: 'hold', reason: 'exit' })
   const signal = c.signal()
   expect(signal.aborted).toBe(true)
-  expect(() => c.recover('1234')).toThrow()
+  expect(() => c.recover({ pin: '1234' })).toThrow()
   f.auth.setPin('1234')
   f.move(ms('2026-12-27T23:00'))
   const restarted = f.boot()
   expect(restarted.evaluate().phase).toBe('hold')
-  expect(() => restarted.recover('9876')).toThrow()
-  expect(restarted.recover('1234').phase).toBe('uncovered')
+  expect(hold(f, restarted)).toBe('pin')
+  expect(() => restarted.recover({ confirm: true })).toThrow()
+  expect(() => restarted.recover({ pin: '1234' })).toThrow()
+  expect(restarted.authorizeRecovery('9876')).toBe(false)
+  expect(restarted.authorizeRecovery('1234')).toBe(true)
+  expect(f.auth.isUnlocked()).toBe(false)
+  expect(() => restarted.recover({ pin: '9876' })).toThrow()
+  expect(restarted.recover({ pin: '1234' }).phase).toBe('uncovered')
   expect(restarted.signal().aborted).toBe(false)
   expect(f.auth.isUnlocked()).toBe(false)
 })
@@ -210,7 +299,9 @@ it.each([-4, 48])('holds on an unexpected %i hour jump until PIN reconciliation'
   f.jump(ms('2026-12-26T12:00'))
   const restored = f.boot()
   expect(restored.evaluate().phase).toBe('hold')
-  expect(restored.recover('1234')).toEqual(active)
+  expect(hold(f, restored)).toBe('pin')
+  expect(restored.authorizeRecovery('1234')).toBe(true)
+  expect(restored.recover({ pin: '1234' })).toEqual(active)
 })
 
 it('rejects an invalid post-outage clock and damaged snapshots', async () => {
@@ -237,8 +328,11 @@ it('requires the current PIN when a cold boot appears to have crossed a frozen e
   f.auth.setPin('5678')
   const restarted = f.boot()
   expect(restarted.evaluate().phase).toBe('hold')
-  expect(() => restarted.recover('1234')).toThrow()
-  expect(restarted.recover('5678').phase).toBe('uncovered')
+  expect(hold(f, restarted)).toBe('pin')
+  expect(restarted.authorizeRecovery('1234')).toBe(false)
+  expect(restarted.authorizeRecovery('5678')).toBe(true)
+  expect(() => restarted.recover({ pin: '1234' })).toThrow()
+  expect(restarted.recover({ pin: '5678' }).phase).toBe('uncovered')
 })
 
 it('does not pull a calendar when an in-flight outbox drain completes after entry', async () => {

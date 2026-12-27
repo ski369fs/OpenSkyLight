@@ -40,8 +40,9 @@ export type IpcContract = {
 
   'settings:getAll': { req: void; res: AppSettings }
   'settings:observance': { req: void; res: import('../shabbat').ObservanceState }
+  'settings:recoveryHold': { req: { action: 'start' | 'finish' | 'cancel' }; res: 'pin' | 'confirm' | null }
   'settings:authorizeRecovery': { req: { pin: string }; res: boolean }
-  'settings:recoverObservance': { req: { pin: string }; res: import('../shabbat').ObservanceState }
+  'settings:recoverObservance': { req: { pin: string } | { confirm: true }; res: import('../shabbat').ObservanceState }
   'settings:shabbat': { req: import('../shabbat').ShabbatRequest; res: import('../shabbat').ScheduleView }
   'settings:set': { req: { patch: Partial<AppSettings> }; res: AppSettings }
 

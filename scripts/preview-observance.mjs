@@ -79,7 +79,7 @@ function seed(name) {
   const now = DateTime.fromISO(entry + 'T20:18:00', { zone })
   const start = now.set({ hour: 16, minute: 15 })
   const multi = name === 'transition' || name === 'newyear'
-  const end = now.plus({ days: multi ? 2 : 1 }).set({ hour: holiday ? 18 : 17, minute: 21 })
+  const end = now.plus({ days: multi ? 2 : 1 }).set({ hour: holiday ? 18 : 17, minute: 16 })
   const days = [{ date: now.plus({ days: 1 }).toISODate(), shabbat, holiday: holiday ?? undefined,
     portion: holiday ? undefined : 'Parashat Vayechi', begins: start.toISO() }]
   if (multi) days.push({ date: end.toISODate(), shabbat: name === 'transition',
@@ -88,7 +88,7 @@ function seed(name) {
     portion: name === 'transition' ? 'Parashat Nasso' : undefined })
   const active = { entry, exit: end.toISODate(), tzid: zone, start: start.toISO(),
     end: name === 'hold' ? null : end.toISO(), days, endSource: 'ksym',
-    publishedEnd: end.minus({ minutes: 5 }).toISO(), before: 5, after: 5 }
+    publishedEnd: end.toISO(), before: 5, after: 0 }
   const location = { lat: 31.89, lon: 35.01, unit: 'c' }
   const daily = [0, 1, 2, 3].map(i => ({
     date: now.plus({ days: i }).toISODate(), code: 1, high: 24 - i, low: 14 - i, precipProb: null

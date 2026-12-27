@@ -4,6 +4,7 @@ import { DateTime } from 'luxon'
 import { displayDefaults, observanceTime, type DisplayDay, type ObservanceState } from '@shared/shabbat'
 import { ipcInvoke } from '../../api/client'
 import { PinDialog } from '../../components/PinDialog'
+import { BigButton, Dialog } from '../../components/ui'
 import { useTimers } from '../../stores/timerStore'
 import { startAlarm, stopAlarm } from '../../lib/alarm'
 import { weatherIcon } from '../weather/WeatherHeader'
@@ -68,22 +69,45 @@ function Weather({ now, interactive, clock24 }: { now: DateTime; interactive: bo
 }
 
 function Recovery({ state }: { state: ObservanceState }) {
-  const [stage, setStage] = useState<'closed' | 'pin' | 'confirm'>('closed')
+  const [stage, setStage] = useState<'closed' | 'pin' | 'repeat' | 'confirm'>('closed')
   const [error, setError] = useState('')
-  const timer = useRef<number | undefined>(undefined)
-  const cancel = () => window.clearTimeout(timer.current)
-  const close = () => { cancel(); setError(''); setStage('closed') }
+  const holding = useRef<{ timer?: number } | null>(null)
+  const reset = () => {
+    window.clearTimeout(holding.current?.timer)
+    holding.current = null
+    void ipcInvoke('settings:recoveryHold', { action: 'cancel' }).catch(() => {})
+  }
+  const cancel = () => { if (holding.current) reset() }
+  const close = () => { reset(); setError(''); setStage('closed') }
+  useEffect(() => reset, [])
   useEffect(() => {
+    if (stage === 'closed') return
     const timeout = window.setTimeout(close, 30000)
-    return () => { window.clearTimeout(timeout); cancel() }
+    return () => window.clearTimeout(timeout)
   }, [stage])
+  const begin = async () => {
+    const hold: { timer?: number } = {}
+    holding.current = hold
+    try {
+      await ipcInvoke('settings:recoveryHold', { action: 'start' })
+      if (holding.current !== hold) return
+      hold.timer = window.setTimeout(async () => {
+        try {
+          const next = await ipcInvoke('settings:recoveryHold', { action: 'finish' })
+          if (holding.current !== hold || !next) return
+          holding.current = null
+          setStage(next)
+        } catch { cancel() }
+      }, 4000)
+    } catch { cancel() }
+  }
   const verify = async (pin: string) => {
     try {
       if (stage === 'pin') {
         if (!await ipcInvoke('settings:authorizeRecovery', { pin })) throw new Error()
         setError('')
-        setStage('confirm')
-      } else if (stage === 'confirm') {
+        setStage('repeat')
+      } else if (stage === 'repeat') {
         await ipcInvoke('settings:recoverObservance', { pin })
         close()
       }
@@ -96,11 +120,23 @@ function Recovery({ state }: { state: ObservanceState }) {
       cancel()
       if (!e.isPrimary || e.button !== 0) return
       e.currentTarget.setPointerCapture(e.pointerId)
-      timer.current = window.setTimeout(() => setStage('pin'), 4000)
+      void begin()
     }} onPointerMove={e => {
       if (e.clientX > 90 || e.clientY > 90) cancel()
     }} onPointerUp={cancel} onPointerCancel={cancel} onLostPointerCapture={cancel} />
-    {stage !== 'closed' && <PinDialog key={stage} open title={stage === 'pin' ? 'Parent PIN' : action + ' · Re-enter PIN'}
+    {stage === 'confirm' && <Dialog open title={action + '?'} onClose={close}>
+      <div className="flex justify-end gap-4">
+        <BigButton variant="ghost" onClick={close}>Cancel</BigButton>
+        <BigButton onClick={async () => {
+          try {
+            await ipcInvoke('settings:recoverObservance', { confirm: true })
+            close()
+          } catch { setError('Recovery unavailable. Cancel and try again.') }
+        }}>Confirm</BigButton>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </Dialog>}
+    {(stage === 'pin' || stage === 'repeat') && <PinDialog key={stage} open title={stage === 'pin' ? 'Parent PIN' : action + ' · Re-enter PIN'}
       onClose={close} error={error} onSubmit={verify} />}
   </>
 }
@@ -171,6 +207,6 @@ export function ObservanceDisplay({ state }: { state: ObservanceState }) {
         {!display.suppressAlerts && notice && <p>{notice}</p>}
       </section>
     </main>
-    <Recovery state={state} />
+    <Recovery key={[state.phase, state.reason, day?.date].join('/')} state={state} />
   </div>
 }

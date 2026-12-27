@@ -81,7 +81,9 @@ export interface ControllerOptions {
 export interface ObservanceController {
   evaluate(): ObservanceState
   paused(): boolean
-  recover(pin: string): ObservanceState
+  recoveryHold(action: 'start' | 'finish' | 'cancel'): 'pin' | 'confirm' | null
+  authorizeRecovery(pin: string): boolean
+  recover(request: { pin: string } | { confirm: true }): ObservanceState
   signal(): AbortSignal
   current(): ObservanceState
   weatherLocation(): Checkpoint['weather']
@@ -94,6 +96,7 @@ export function createObservanceController(options: ControllerOptions): Observan
   let previous: { wall: number; tick: number } | undefined
   let saved = ''
   let network = new AbortController()
+  let recovery: { stage: 'holding' | 'pin' | 'repeat' | 'confirm'; since: number } | undefined
   const paused = () => state.phase === 'active' || state.phase === 'hold'
   if (development) {
     try {
@@ -121,6 +124,7 @@ export function createObservanceController(options: ControllerOptions): Observan
       if (options.previewOffset) next.previewOffset = options.previewOffset
     }
     if (JSON.stringify(next) !== JSON.stringify(state)) {
+      recovery = undefined
       const wasPaused = paused()
       state = next
       if (!wasPaused && paused()) network.abort()
@@ -178,8 +182,41 @@ export function createObservanceController(options: ControllerOptions): Observan
     }
   }
 
-  function recover(pin: string) {
-    if (!development || !paused() || !auth.pinSet() || !auth.verifyPin(pin)) throw invalid('Recovery denied')
+  function pendingRecovery(stage: NonNullable<typeof recovery>['stage']) {
+    if (!development || !paused() || recovery?.stage !== stage) return false
+    const elapsed = monotonic() - recovery.since
+    return elapsed >= (stage === 'holding' ? 4000 : 0) && elapsed < 30_000
+  }
+
+  function recoveryHold(action: 'start' | 'finish' | 'cancel'): 'pin' | 'confirm' | null {
+    if (action === 'cancel') {
+      recovery = undefined
+      return null
+    }
+    if (!development || !paused()) throw invalid('Recovery unavailable')
+    if (action === 'start') {
+      recovery = { stage: 'holding', since: monotonic() }
+      return null
+    }
+    if (!pendingRecovery('holding')) throw invalid('Recovery denied')
+    const stage = auth.pinSet() ? 'pin' : 'confirm'
+    recovery = { stage, since: monotonic() }
+    return stage
+  }
+
+  function authorizeRecovery(pin: string) {
+    if (!pendingRecovery('pin') || !auth.pinSet() || !auth.verifyPin(pin)) return false
+    auth.lock()
+    recovery = { stage: 'repeat', since: monotonic() }
+    return true
+  }
+
+  function recover(request: { pin: string } | { confirm: true }) {
+    const allowed = auth.pinSet()
+      ? pendingRecovery('repeat') && 'pin' in request && auth.verifyPin(request.pin)
+      : pendingRecovery('confirm') && 'confirm' in request && request.confirm === true
+    if (!allowed) throw invalid('Recovery denied')
+    recovery = undefined
     auth.lock()
     // A clock acknowledgement must never dismiss a still-active frozen interval.
     if (!record.fault && record.active) {
@@ -199,5 +236,5 @@ export function createObservanceController(options: ControllerOptions): Observan
     return network.signal
   }
 
-  return { evaluate, paused, recover, signal, current: () => state, weatherLocation: () => record.weather }
+  return { evaluate, paused, recoveryHold, authorizeRecovery, recover, signal, current: () => state, weatherLocation: () => record.weather }
 }

@@ -18,6 +18,8 @@ After building, run `npm run e2e:offline` for all 13 suites including the isolat
 
 ## Calendar maintenance acceptance
 
+The owner reported successful Synology testing of automatic calendar retrieval, preference persistence, automatic activation, interaction restrictions, restart recovery, continuous Shavuot-to-Shabbat transition and automatic dashboard restoration. These results predate the new zero-minute exit default. Live recurring KSYM retrieval and simultaneous power-loss recovery remain unverified.
+
 The [KSYM schedule](https://ksym.org.il/en/zmanim) is outside the paths excluded by [robots.txt](https://ksym.org.il/robots.txt). The [site terms](https://ksym.org.il/he/תנאי-שימוש) restrict copying. Obtain written clarification covering automated reads, local retention and frequency before reviewing the separate main-process permission gate. No settings toggle or environment variable grants that permission.
 
 1. Use the isolated profile below, real local time and synthetic data. With automatic mode requested, confirm missing Hebcal entry years are populated at startup or the next controller check. Expect next-year preparation within 45 days of January 1 and a previous-year check during the first three January days. A validated annual import is transactional. Restart and confirm no repeat annual request for covered years. Simulated-time previews skip scheduled retrieval.
@@ -29,11 +31,22 @@ The [KSYM schedule](https://ksym.org.il/en/zmanim) is outside the paths excluded
 
 Phase 4 is for synthetic tests only. Run `node scripts/e2e-shabbat.mjs` after building. The harness uses a fresh temporary profile, seeds a frozen interval while Electron is closed and checks recovery, renderer reload, simulated resume, provider blocking and PIN validation. Never point this test at a user profile. An unpackaged build, explicit `OSL_OBSERVANCE_TEST=1` and an explicit `OSL_USER_DATA` directly under the system temporary directory named `osl-shabbat-` followed by letters or digits are all required. Never add these test flags to production or the standard development task.
 
-The saved automatic preference alone cannot activate the controller. In the isolated profile, configure a parent PIN before requesting activation. The main process reads local schedules on startup, rechecks on resume and targets the next effective boundary with a 30-second maximum recheck interval. Margins apply once. A missing schedule reports uncovered. An unresolved exit at entry holds indefinitely. A frozen interval survives preference changes, missing provider data and restarts.
+The saved automatic preference alone cannot activate the controller. A parent PIN is optional. Automatic calendar maintenance, entry and restoration do not require an unlocked session. The main process reads local schedules on startup, rechecks on resume and targets the next effective boundary with a 30-second maximum recheck interval. Margins apply once. A missing schedule reports uncovered. An unresolved exit at entry holds indefinitely. A frozen interval survives preference changes, missing provider data and restarts.
+
+New profiles and missing preferences default to **5 minutes before entry** and **0 minutes after exit**. In Settings → Shabbat & Yom Tov → Location, providers & timing, both margins accept 0–120 minutes. Existing profiles keep saved values, including the earlier five-minute exit margin. To resume at the selected published ending, set Resume after exit to 0 and save before entry. This does not change the provider’s ending calculation.
+
+For acceptance, verify both defaults on a fresh profile and verify saved values after restarting an existing profile. With a zero exit margin and a trusted clock, verify continuous restrictions through internal transitions and dashboard restoration at the selected final ending. For example, a selected 20:19 exit resumes at 20:19 with zero or 20:24 with five minutes. Start the test before the applicable exit and keep the app running across it. Changing a margin during an active interval affects future intervals only. A cold boot across the frozen exit still requires clock confirmation.
 
 The existing SQLite settings table holds private controller and weather records under `internal.observance.v1` and `internal.observance.weather.v1`. No new migration is required. A clock outside 2025–2100, a rollback beyond the saved checkpoint tolerance or wall time diverging from elapsed time by more than one minute triggers a hold. A restart cannot prove that a plausible wall clock is correct. Verify time synchronization and real power-loss behavior before release.
 
-If a cold boot appears to have crossed the frozen exit, the controller holds for clock confirmation. Verify the local date, timezone and authoritative exit before recovery. Hold the upper-left corner of the display for four seconds without moving outside the 90-pixel corner. Enter the current parent PIN using the keypad. Read the action and re-enter the PIN to confirm. A clock or storage hold rechecks the schedule. Ending a current period early requires a separate deliberate confirmation. Incorrect or missing PINs cannot dismiss the display. Configure a PIN before any isolated trial. The keypad closes after 30 seconds per step.
+If a cold boot appears to have crossed the frozen exit, the controller holds for clock confirmation. Verify the local date, timezone and authoritative exit before recovery. Hold the upper-left corner of the display for four seconds without moving outside the 90-pixel corner. Each prompt expires after 30 seconds.
+
+- **With a parent PIN**, enter the current PIN, read the action and re-enter the PIN to confirm. Incorrect entries cannot dismiss the display. Recovery leaves parental controls locked.
+- **Without a PIN**, read the action and choose Confirm or Cancel. Anyone with dashboard access who knows the gesture can confirm emergency recovery. Set a parent PIN if that is unsuitable.
+
+A clock or storage acknowledgement rechecks the schedule. A still-active interval stays restricted. Ending it early requires a separate recovery gesture and confirmation. Ordinary input restrictions apply in either configuration. Outside observance, settings, overrides and imports follow the existing parental lock.
+
+For acceptance use separate synthetic profiles with and without a PIN. Verify automatic maintenance, entry, continuous holy days, restart and scheduled exit in each. On a separate run test a short press, cancellation, timeout, incorrect PIN at both prompts and successful recovery. Check that PIN status is unchanged. Never remove an existing PIN to run the PIN-free test.
 
 | Service | During an active interval or safety hold |
 |---|---|

@@ -50,7 +50,7 @@ export const shabbatDefaults: ShabbatConfig = {
   ...displayDefaults,
   clock24: null,
   automaticRequested: false, geonameid: 282926, tzid: 'Asia/Jerusalem', israel: true,
-  ksym: false, automaticKsym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
+  ksym: false, automaticKsym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 0
 }
 
 export const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm in 24-hour time')
