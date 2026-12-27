@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { PinDialog } from '../../components/PinDialog'
 import { shabbatConfig, type BoundaryView, type ScheduleView, type ShabbatConfig, type ShabbatRequest } from '@shared/shabbat'
 import { ipcInvoke } from '../../api/client'
 import { useSettings, useSettingsMutation } from '../../api/hooks'
@@ -38,7 +37,7 @@ function BoundaryEditor({ label, value, save }: {
 function Configuration({ config, save }: { config: ShabbatConfig; save: (c: ShabbatConfig) => void }) {
   const [draft, set] = useState(config)
   const parsed = shabbatConfig.safeParse(draft)
-  const toggle = (key: 'israel' | 'automaticRequested' | 'elevation' | 'ksym', label: string) =>
+  const toggle = (key: { [K in keyof ShabbatConfig]: ShabbatConfig[K] extends boolean ? K : never }[keyof ShabbatConfig], label: string) =>
     <div className={row}>{label}<Toggle label={label} checked={draft[key]} onChange={v => set({ ...draft, [key]: v })} /></div>
   const number = (key: 'geonameid' | 'before' | 'after' | 'candleMinutes' | 'havdalahMinutes', label: string) =>
     <label className="block">{label}
@@ -61,6 +60,25 @@ function Configuration({ config, save }: { config: ShabbatConfig; save: (c: Shab
     {toggle('elevation', 'Use elevation in Hebcal calculations')}
     {toggle('ksym', 'Prefer KSYM · manual checks only')}
     <p>Validate Hebcal after changing location or calculations. Accepted KSYM times remain cached when checks are off.</p>
+    <details className="rounded-2xl bg-paper-deep p-5">
+      <summary className="cursor-pointer text-lg font-bold">Display & interaction</summary>
+      <div className="mt-5 grid grid-cols-2 gap-x-10 gap-y-4">
+        {toggle('suppressInteraction', 'Suppress ordinary input')}
+        {toggle('keepAwake', 'Keep display awake')}
+        {toggle('suppressSounds', 'Mute application sounds')}
+        {toggle('suppressAlerts', 'Silence alarms & notifications')}
+        {toggle('showHebrew', 'Hebrew greeting & date')}
+        {toggle('showPortion', 'Weekly Torah portion')}
+        {toggle('clock24', '24-hour clock')}
+        {toggle('showWeather', 'Show weather')}
+        {toggle('liveWeather', 'Allow live Open-Meteo updates')}
+        <label>Dim display · {draft.dimming}%
+          <input type="range" className="block w-full accent-amber-600" min="0" max="85" step="5"
+            value={draft.dimming} onChange={e => set({ ...draft, dimming: e.target.valueAsNumber })} />
+        </label>
+      </div>
+      <p className="mt-4 text-sm">Live weather is on by default. Saved forecasts are used offline or when live updates are off. Allowing input enables forecast details only. Recovery always requires the parent PIN.</p>
+    </details>
     {!parsed.success && <p role="alert">{parsed.error.issues[0].message}</p>}
     <BigButton disabled={!parsed.success} onClick={() => save(draft)}>Save preferences</BigButton>
   </details>
@@ -70,8 +88,6 @@ export function ShabbatTab() {
   const { data: state } = useQuery({
     queryKey: ['observance'], queryFn: () => ipcInvoke('settings:observance', undefined)
   })
-  const [recover, setRecover] = useState(false)
-  const [pinError, setPinError] = useState('')
   const { data } = useSettings()
   const mutation = useSettingsMutation()
   const [view, setView] = useState<ScheduleView>()
@@ -114,17 +130,6 @@ export function ShabbatTab() {
         <BigButton variant="ghost" disabled={year >= 2100} onClick={() => move(year + 1)}>Next</BigButton>
       </div>
     </div>
-    {(state?.phase === 'hold' || state?.phase === 'active') && <>
-      <BigButton variant="ghost" onClick={() => { setPinError(''); setRecover(true) }}>Administrator recovery</BigButton>
-      <PinDialog open={recover} title={state.reason === 'clock' || state.reason === 'storage'
-        ? 'Confirm clock and recheck schedule' : 'End this observance early'}
-        error={pinError} onClose={() => setRecover(false)} onSubmit={async pin => {
-          try {
-            await ipcInvoke('settings:recoverObservance', { pin })
-            setRecover(false)
-          } catch { setPinError('Recovery requires the current parent PIN') }
-        }} />
-    </>}
     {error && <p role="alert">{error}</p>}
     {view.warnings.map(w => <p key={w} className="font-bold text-ember-deep">{w}</p>)}
     {current && <div className={panel}>

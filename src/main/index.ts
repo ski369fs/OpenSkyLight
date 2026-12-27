@@ -48,6 +48,7 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
+  let openWindow = () => createMainWindow()
   app.on('second-instance', () => {
     const [win] = BrowserWindow.getAllWindows()
     if (win) {
@@ -66,13 +67,30 @@ if (!gotLock) {
     const development = !app.isPackaged && process.env.OSL_OBSERVANCE_TEST === '1' &&
       !!process.env.OSL_USER_DATA && dirname(profile) === resolve(tmpdir()) &&
       /^osl-shabbat-[a-zA-Z0-9]+$/.test(basename(profile))
+    const kiosk = createKiosk({ settings, broadcast })
+    const previewAt = development && process.env.OSL_OBSERVANCE_PREVIEW_AT
+    const previewOffset = previewAt ? Date.parse(previewAt) - Date.now() : 0
+    const clock = () => Date.now() + previewOffset
     const observance = createObservanceController({
-      settings, auth, development,
+      settings, auth, development, clock, previewOffset,
       find: (config, ms, dismissed) => nextInterval(db, config, ms, dismissed),
-      publish: state => broadcast('push:observance', state)
+      publish: state => {
+        const active = !!state.display
+        if (active) auth.lock()
+        kiosk.observe(active, state.display?.keepAwake ?? true)
+        for (const win of BrowserWindow.getAllWindows()) {
+          win.webContents.setAudioMuted(!!state.display?.suppressSounds)
+        }
+        broadcast('push:observance', state)
+      }
     })
-    const weather = createWeatherService(settings)
-    const forecast = createObservanceWeather(settings, weather, observance)
+    openWindow = () => {
+      const win = createMainWindow(() => observance.paused())
+      if (observance.current().display?.suppressSounds) win.webContents.setAudioMuted(true)
+      return win
+    }
+    const weather = createWeatherService(settings, clock)
+    const forecast = createObservanceWeather(settings, weather, observance, clock)
     const paused = () => observance.signal().aborted
     if (development) {
       let timer: NodeJS.Timeout
@@ -80,7 +98,9 @@ if (!gotLock) {
         clearTimeout(timer)
         const { phase, interval } = observance.evaluate()
         const target = phase === 'ready' ? interval?.start : phase === 'active' ? interval?.end : null
-        const remaining = target ? Date.parse(target) - Date.now() : 30_000
+        const nextDay = interval?.days?.find(d => Date.parse(d.begins) > clock())
+        const remaining = Math.min(target ? Date.parse(target) - clock() : 30_000,
+          nextDay ? Date.parse(nextDay.begins) - clock() : 30_000)
         timer = setTimeout(evaluate, Math.max(1, Math.min(remaining, 30_000)))
         void forecast.prepare().catch(() => console.warn('Unable to prepare observance weather'))
       }
@@ -91,8 +111,7 @@ if (!gotLock) {
         powerMonitor.off('resume', evaluate)
       })
     }
-    const kiosk = createKiosk({ settings, broadcast })
-    const updater = createUpdater({ broadcast })
+    const updater = createUpdater({ broadcast, paused })
     const cameraService = createCameraService(settings)
     app.on('will-quit', () => cameraService.shutdown())
     const choresService = createChoresService(db, deviceTz)
@@ -157,14 +176,14 @@ if (!gotLock) {
     }
     channelTable = buildChannelTable(services)
     registerIpcHandlers(services, channelTable)
-    createMainWindow()
+    openWindow()
     syncManager.start()
     kiosk.start()
     updater.start()
     companion.applySettings()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
+      if (BrowserWindow.getAllWindows().length === 0) openWindow()
     })
   })
 
@@ -173,7 +192,7 @@ if (!gotLock) {
     console.error('[main] renderer gone:', details.reason)
     if (details.reason !== 'clean-exit') {
       for (const win of BrowserWindow.getAllWindows()) win.destroy()
-      createMainWindow()
+      openWindow()
     }
   })
 

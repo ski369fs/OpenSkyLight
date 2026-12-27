@@ -21,6 +21,8 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
   let sleepTimer: NodeJS.Timeout | null = null
   let screensaverOn = false
   let sleeping = false
+  let observing = false
+  let keepAwake = true
   let blockerId: number | null = null
   // Linux: powerMonitor.getSystemIdleTime is unreliable (Wayland, some X11 setups), so the
   // renderer reports pointer/touch/key activity and idle time is measured from that.
@@ -142,25 +144,32 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
     broadcast('push:kioskIdle', { state: 'screensaver' })
   }
 
+  function checkSleep() {
+    const s = settings.getAll().sleep
+    const now = DateTime.now()
+    setSleeping(!(observing && keepAwake) && s.enabled && isInSleepWindow(now.hour * 60 + now.minute, s.start, s.end))
+  }
+
+  function observe(active: boolean, awake: boolean) {
+    observing = active
+    keepAwake = awake
+    if (active) setScreensaver(false)
+    lastActivity = Date.now()
+    checkSleep()
+  }
+
   function start(): void {
     registerPhotoProtocol()
     registerBirdImageProtocol()
-    blockerId = powerSaveBlocker.start('prevent-display-sleep')
+    if (!sleeping && blockerId === null) blockerId = powerSaveBlocker.start('prevent-display-sleep')
 
     idleTimer = setInterval(() => {
+      if (observing) return
       const s = settings.getAll().screensaver
       setScreensaver(s.folder !== null && idleSeconds() >= s.idleMinutes * 60)
     }, IDLE_POLL_MS)
 
-    sleepTimer = setInterval(() => {
-      const s = settings.getAll().sleep
-      if (!s.enabled) {
-        setSleeping(false)
-        return
-      }
-      const now = DateTime.now()
-      setSleeping(isInSleepWindow(now.hour * 60 + now.minute, s.start, s.end))
-    }, SLEEP_POLL_MS)
+    sleepTimer = setInterval(checkSleep, SLEEP_POLL_MS)
   }
 
   function stop(): void {
@@ -181,7 +190,11 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
     return stored
   }
 
-  return { start, stop, listPhotos, pickFolder, previewScreensaver, setLaunchOnStartup, getLaunchOnStartup, reportActivity }
+  function status() {
+    return { sleeping, screensaverOn }
+  }
+
+  return { start, stop, status, observe, listPhotos, pickFolder, previewScreensaver, setLaunchOnStartup, getLaunchOnStartup, reportActivity }
 }
 
 export type Kiosk = ReturnType<typeof createKiosk>

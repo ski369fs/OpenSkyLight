@@ -3,7 +3,7 @@ import { join } from 'path'
 import { pathToFileURL } from 'node:url'
 import { isDashboard, protectDashboard } from './rendererSecurity'
 
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow(restricted = () => false): BrowserWindow {
   const devUrl = !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
   const isDev = !!devUrl
   const dashboard = devUrl ? new URL(devUrl) : pathToFileURL(join(__dirname, '../renderer/index.html'))
@@ -21,7 +21,7 @@ export function createMainWindow(): BrowserWindow {
     fullscreen: !windowed,
     kiosk: !windowed,
     autoHideMenuBar: true,
-    backgroundColor: '#F7F3EC',
+    backgroundColor: restricted() ? '#10141c' : '#F7F3EC',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -33,6 +33,9 @@ export function createMainWindow(): BrowserWindow {
   win.once('ready-to-show', () => win.show())
   // Navigation replaces the initial frame. Lock pinch zoom on each new document.
   const contents = win.webContents
+  contents.on('before-input-event', event => {
+    if (restricted()) event.preventDefault()
+  })
   contents.on('dom-ready', async () => {
     // Recovery replaces transient documents such as about:blank immediately.
     if (!isDashboard(contents.getURL(), dashboard.href)) return

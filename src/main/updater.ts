@@ -10,7 +10,7 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
  * automatically during the quiet hours (03:30), so a wall display stays
  * current without anyone touching it.
  */
-export function createUpdater(deps: { broadcast: (channel: string, payload: unknown) => void }) {
+export function createUpdater(deps: { broadcast: (channel: string, payload: unknown) => void; paused?: () => boolean }) {
   let downloadedVersion: string | null = null
   let installTimer: NodeJS.Timeout | null = null
 
@@ -24,6 +24,7 @@ export function createUpdater(deps: { broadcast: (channel: string, payload: unkn
 
   function quitAndInstall(): void {
     if (!downloadedVersion) return
+    if (deps.paused?.()) return scheduleQuietInstall()
     autoUpdater.quitAndInstall(true, true) // silent install, relaunch after
   }
 

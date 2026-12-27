@@ -2,6 +2,7 @@ import { and, between, eq } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import { z } from 'zod'
 import type { ObservanceState, ShabbatConfig } from '@shared/shabbat'
+import { displayDay, displayDefaults, type DisplayPreferences } from '@shared/shabbat'
 import type { AppDb } from '../../db/client'
 import { shabbatOverrides, shabbatPeriods } from '../../db/schema'
 import type { AuthService } from '../authService'
@@ -12,6 +13,9 @@ import { effectiveTime, scheduleScope } from './schedule'
 const key = 'internal.observance.v1'
 const minute = 60_000
 const intervalSchema = z.object({
+  days: z.array(displayDay).max(3).optional(),
+  publishedEnd: z.iso.datetime({ offset: true }).optional(),
+  endSource: z.string().optional(),
   entry: z.iso.date(), exit: z.iso.date(), tzid: z.string(),
   start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }).nullable(),
   before: z.int().min(0).max(120), after: z.int().min(0).max(120)
@@ -54,7 +58,11 @@ export function nextInterval(db: AppDb, profile: ShabbatConfig, ms: number, dism
     const start = boundary('start', entry)
     const end = boundary('end', exit)
     if (end ? Date.parse(end) <= ms : exit < now.minus({ days: 1 }).toISODate()!) continue
-    return intervalSchema.parse({ entry, exit, start, end, tzid: profile.tzid,
+    const override = edits.find(e => e.entry === entry && e.boundary === 'end')
+    const days = period.days.map((day, i) => ({ ...day, begins: i ? period.transitions[i - 1] : start }))
+    return intervalSchema.parse({ entry, exit, start, end, days, tzid: profile.tzid,
+      publishedEnd: override?.instant ?? resolution.end.selected?.at,
+      endSource: override?.source ?? resolution.end.selected?.source,
       before: profile.before, after: profile.after })
   }
 }
@@ -66,6 +74,7 @@ export interface ControllerOptions {
   find: (profile: ShabbatConfig, ms: number, dismissed?: string) => Interval | undefined
   publish: (state: ObservanceState) => void
   clock?: () => number
+  previewOffset?: number
   monotonic?: () => number
 }
 
@@ -96,6 +105,20 @@ export function createObservanceController(options: ControllerOptions): Observan
   }
 
   function update(next: ObservanceState) {
+    if (next.phase === 'active' || next.phase === 'hold') {
+      const display = { ...displayDefaults }
+      try {
+        const profile = settings.getAll().shabbat
+        for (const k of Object.keys(display) as (keyof DisplayPreferences)[]) {
+          Object.assign(display, { [k]: profile[k] })
+        }
+      } catch {
+        // A storage hold must still display with safe defaults.
+      }
+      next.display = display
+      next.day = next.interval?.days?.filter(day => Date.parse(day.begins) <= clock()).at(-1)
+      if (options.previewOffset) next.previewOffset = options.previewOffset
+    }
     if (JSON.stringify(next) !== JSON.stringify(state)) {
       const wasPaused = paused()
       state = next

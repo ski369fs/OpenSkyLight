@@ -40,6 +40,8 @@ async function check(restart) {
       await click('Reset end')
       await page.getByText('Exit · ksym').waitFor()
       await page.getByText('Entry · manual').waitFor()
+      const response = await page.evaluate(() => window.osl.invoke('auth:setPin', { pin: '1234' }))
+      assert.equal(response.ok, true)
       return
     }
     await page.getByText('Location, providers & timing').click()
@@ -102,9 +104,35 @@ async function checkRecovery() {
   try {
     const invoke = (channel, payload) => page.evaluate(([name, arg]) => window.osl.invoke(name, arg), [channel, payload])
     const initial = await invoke('settings:observance')
-    assert.deepEqual(initial.data, { phase: 'active', interval: active })
+    assert.equal(initial.data.phase, 'active')
+    assert.deepEqual(initial.data.interval, active)
+    assert.equal(initial.data.display.suppressInteraction, true)
+    assert.equal(await page.locator('[data-dashboard]').count(), 0)
+    await page.addInitScript(() => {
+      localStorage.setItem('osl-timers', JSON.stringify({ version: 0, state: { timers: [
+        { id: 'expired', endsAt: Date.now() - 1000, durationSec: 60 },
+        { id: 'future', endsAt: Date.now() + 600000, durationSec: 600 }
+      ] } }))
+      window.dashboardSeen = false
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (node.matches?.('[data-dashboard]') || node.querySelector?.('[data-dashboard]')) window.dashboardSeen = true
+        }
+      }).observe(document, { subtree: true, childList: true })
+    })
     await page.reload()
     await waitForBoot(page)
+    await page.locator('[data-observance=active]').waitFor()
+    assert.equal(await page.evaluate(() => window.dashboardSeen), false)
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      contents.send('push:syncConflict', { title: 'Suppressed fixture' })
+      contents.send('push:updateReady', { version: 'fixture' })
+      contents.send('push:sleepState', { sleeping: true })
+      contents.send('push:kioskIdle', { state: 'screensaver' })
+    })
+    assert.equal(await page.getByText(/Suppressed fixture|Timer finished|Application update available/).count(), 0)
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isAudioMuted()), true)
     assert.deepEqual(await invoke('settings:observance'), initial)
     await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume') })
     assert.deepEqual(await invoke('settings:observance'), initial)
@@ -117,19 +145,87 @@ async function checkRecovery() {
       assert.equal(result.error.code, 'LOCKED')
     }
     assert.equal(await app.evaluate(() => globalThis.providerCalls), 0)
-    assert.equal((await invoke('auth:setPin', { pin: '1234' })).ok, true)
+    for (const channel of ['auth:setPin', 'settings:set', 'events:create', 'chores:complete', 'app:installUpdate',
+      'rss:getFeed', 'kiosk:previewScreensaver', 'kiosk:activity', 'companion:issueToken', 'sync:now']) {
+      assert.equal((await invoke(channel, {})).error.code, 'LOCKED', channel)
+    }
+    await page.mouse.click(20, 20)
+    await page.mouse.click(410, 230)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Control+r')
+    await page.keyboard.press('Escape')
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 260 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    assert.equal(await page.getByText('Parent PIN').count(), 0)
+    assert.equal(await page.locator('[data-dashboard]').count(), 0)
     assert.equal((await invoke('settings:recoverObservance', { pin: '4321' })).ok, false)
-    assert.equal((await invoke('settings:recoverObservance', { pin: '1234' })).data.phase, 'disabled')
+    await page.mouse.move(25, 25)
+    await page.mouse.down()
+    await page.getByText('Parent PIN').waitFor({ timeout: 8000 })
+    await page.mouse.up()
+    const enter = async pin => {
+      for (const name of [...pin, 'OK']) await page.getByRole('button', { name, exact: true }).click()
+    }
+    await enter('4321')
+    await page.getByText('Current parent PIN required').waitFor()
+    assert.equal(await page.getByText(/End this observance/).count(), 0)
+    await enter('1234')
+    await page.getByText(/End this observance/).waitFor()
+    await enter('1234')
+    await page.locator('[data-dashboard]').waitFor()
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('osl-timers')).state.timers.map(t => t.id)), ['future'])
+    assert.equal(await page.getByText(/Suppressed fixture|Timer finished|Application update available/).count(), 0)
+    assert.equal((await invoke('settings:observance')).data.phase, 'disabled')
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isAudioMuted()), false)
     console.log('Frozen startup, renderer reload, resume, provider gate and PIN recovery passed')
   } finally {
     await app.close()
   }
 }
 
+async function checkBoundaries() {
+  // Reuse the isolated schedule edited above. Move only the test process close to each boundary.
+  const db = new Database(join(userData, 'openskylight.db'), { fileMustExist: true })
+  try {
+    db.prepare('DELETE FROM settings WHERE key=?').run('internal.observance.v1')
+    db.prepare("UPDATE settings SET value=json_set(value,'$.automaticRequested',json('true')) WHERE key='shabbat'").run()
+  } finally {
+    db.close()
+  }
+  for (const [at, from, to] of [
+    ['2026-12-25T16:07:52+02:00', '[data-dashboard]', '[data-observance=active]'],
+    ['2026-12-26T17:20:52+02:00', '[data-observance=active]', '[data-dashboard]']
+  ]) {
+    const { app, page } = await launchApp({ userData, env: { OSL_OBSERVANCE_TEST: '1', OSL_OBSERVANCE_PREVIEW_AT: at } })
+    try {
+      await page.locator(from).waitFor({ timeout: 6000 })
+      await page.locator(to).waitFor({ timeout: 15000 })
+      assert.equal(await page.locator(from).count(), 0)
+      if (to === '[data-dashboard]') {
+        const settings = await page.evaluate(() => window.osl.invoke('settings:getAll'))
+        assert.equal(settings.data.shabbat.automaticRequested, true)
+        assert.equal(settings.data.shabbat.before, 5)
+        assert.equal(settings.data.shabbat.after, 5)
+      } else {
+        await page.getByText('Shabbat Shalom').waitFor()
+        assert.equal(await page.locator('.ending').innerText(), 'Shabbat ends Saturday at 17:16')
+        assert.equal(await page.getByText(/Resume|17:21/).count(), 0)
+        const state = await page.evaluate(() => window.osl.invoke('settings:observance'))
+        assert.equal(state.data.interval.end.slice(11, 16), '17:21')
+      }
+    } finally {
+      await app.close()
+    }
+  }
+  console.log('Timed entry and effective exit restored the dashboard with preferences intact')
+}
+
 try {
   await check(false)
   await check(true)
   await checkRecovery()
+  await checkBoundaries()
   console.log('Shabbat settings, provider comparison, CSV, restart and independent reset passed')
 } finally {
   cleanupUserData(userData)

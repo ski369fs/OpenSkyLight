@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { ObservanceState } from '@shared/shabbat'
+import { ipcInvoke } from './api/client'
+import { ObservanceDisplay } from './features/shabbat/ObservanceDisplay'
+import { useTimers } from './stores/timerStore'
+import { useToasts } from './stores/toastStore'
 import { usePushInvalidation, useSettings } from './api/hooks'
 import { useTheme } from './lib/useTheme'
 import { useUi } from './stores/uiStore'
@@ -18,6 +24,36 @@ import { KioskOverlays } from './features/kiosk/KioskOverlays'
 import { OskTray } from './components/Osk'
 
 export default function App() {
+  const [state, setState] = useState<ObservanceState>()
+  const client = useQueryClient()
+  useEffect(() => {
+    let current: ObservanceState | undefined
+    let disposed = false
+    function accept(next: ObservanceState) {
+      if (disposed) return
+      if (next.display || current?.display) {
+        useTimers.getState().discardExpired()
+        useToasts.setState({ toasts: [] })
+        useUi.getState().setSettingsOpen(false)
+        useUi.getState().closeEditor()
+        if (!!next.display !== !!current?.display) client.clear()
+      }
+      current = next
+      setState(next)
+    }
+    const off = window.osl.on('push:observance', data => accept(data as ObservanceState))
+    // Subscribe first. A later transition wins over a delayed bootstrap reply.
+    void ipcInvoke('settings:observance', undefined).then(result => {
+      if (!current) accept(result)
+    }).catch(() => console.error('Cannot establish observance state'))
+    return () => { disposed = true; off() }
+  }, [client])
+  if (!state) return <div className="fixed inset-0 bg-[#10141c]" />
+  if (state.phase === 'active' || state.phase === 'hold') return <ObservanceDisplay state={state} />
+  return <Dashboard />
+}
+
+function Dashboard() {
   usePushInvalidation()
   useTheme()
   const view = useUi((s) => s.view)
@@ -40,7 +76,7 @@ export default function App() {
   }, [settings])
 
   return (
-    <div className="flex h-full flex-col" data-app-ready={ready ? 'true' : undefined}>
+    <div className="flex h-full flex-col" data-dashboard="" data-app-ready={ready ? 'true' : undefined}>
       <Header />
       <main className="min-h-0 flex-1">
         {view === 'home' && <HomeView />}

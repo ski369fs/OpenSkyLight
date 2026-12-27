@@ -24,16 +24,22 @@ The saved automatic preference alone cannot activate the controller. In the isol
 
 The existing SQLite settings table holds private controller and weather records under `internal.observance.v1` and `internal.observance.weather.v1`. No new migration is required. A clock outside 2025–2100, a rollback beyond the saved checkpoint tolerance or wall time diverging from elapsed time by more than one minute triggers a hold. A restart cannot prove that a plausible wall clock is correct. Verify time synchronization and real power-loss behavior before release.
 
-If a cold boot appears to have crossed the frozen exit, the controller holds for clock confirmation. For recovery in an isolated profile, verify the local date, timezone and authoritative exit first. Open Settings → Shabbat & Yom Tov → Administrator recovery. Enter the current parent PIN again. A clock or storage hold rechecks the schedule. An active period or unresolved exit requires a separate explicit decision to end the period early. Recovery rejects missing or incorrect PINs. There is no ordinary dismiss action. This phase does not block touchscreen input.
+If a cold boot appears to have crossed the frozen exit, the controller holds for clock confirmation. Verify the local date, timezone and authoritative exit before recovery. Hold the upper-left corner of the display for four seconds without moving outside the 90-pixel corner. Enter the current parent PIN using the keypad. Read the action and re-enter the PIN to confirm. A clock or storage hold rechecks the schedule. Ending a current period early requires a separate deliberate confirmation. Incorrect or missing PINs cannot dismiss the display. Configure a PIN before any isolated trial. The keypad closes after 30 seconds per step.
 
 | Service | During an active interval or safety hold |
 |---|---|
 | Hebcal and KSYM | Reject validation and cancel pending reads. Recurring KSYM access stays disabled. |
 | Google and ICS | Pause scheduled and manual pulls, new outbox work and new connection flows. Cancel calendar reads. Previously submitted writes may complete. Resume on normal sync cadence without changing preferences. |
-| Open-Meteo | Prepare the five-day forecast in the preceding 24 hours, at most once per 30 minutes per unchanged profile while running. Keep valid results during outages. Show cached data only for matching coordinates, units, timezone and covered dates. Future live opt-in requires separate approval. |
-| News | Existing RSS polling remains unchanged. Pause tile refreshes when the dedicated display is introduced. |
-| Alarms and notifications | Existing Web Audio timers and toast behavior remain unchanged. Future suppression should preserve timer state and avoid replaying expired alerts. |
-| Screensaver, sleep and kiosk | Existing idle checks, sleep schedule, display power, fullscreen and reconnection remain unchanged. Future display ownership should yield to the observance and reevaluate user preferences on exit. |
+| Open-Meteo | Prepare and persist the five-day forecast in the preceding 24 hours, at most once per 30 minutes per unchanged profile while running. Live weather defaults on during active observances using the normal ten-minute cadence. Saved opt-outs persist. When offline, live updates are disabled, or a hold applies, show the timestamped matching snapshot on covered dates or indicate missing coverage. Clock holds hide weather. |
+| News | Unmount the news tile, cancel pending reads and deny new requests. |
+| Alarms and notifications | Mute audio and suppress alerts by default. Drop expired timers and stale toasts. Preserve future timer deadlines. |
+| Screensaver, sleep and kiosk | Suspend the screensaver. Keep the display awake by default. Reevaluate the existing sleep schedule at exit. Preserve fullscreen, cursor and reconnection settings. |
+
+### Observance display preview
+
+After `npm run build`, run `node scripts/preview-observance.mjs` to capture all 1920×1080 examples under ignored `shots/`. Append one of `shabbat` (simulated live), `cached` (simulated outage), `settings`, `holiday`, `combined`, `newyear`, `kippur`, `transition`, `unavailable`, `hold` or `dimmed` for an interactive preview. Close the window to end the preview. The harness uses a temporary profile, synthetic weather responses and an app-only time offset for observances. The transition example compresses a day change into seconds. Never use these values for scheduling.
+
+Under Settings → Shabbat & Yom Tov → Location, providers & timing → Display & interaction, choose the test preferences and save. Dimming defaults to 35% and affects rendered brightness only. Disabling input suppression allows forecast expansion while keeping the dashboard and privileged actions unavailable. During a hold or active interval, ordinary renderer and companion RPC operations are restricted at the main-process dispatcher. This does not secure the OS, remote desktop or NAS.
 
 ## Production record — family-v1.0.4
 

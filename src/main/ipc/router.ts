@@ -135,6 +135,11 @@ interface ChannelEntry {
 }
 export type ChannelTable = Map<IpcChannel, ChannelEntry>
 
+const duringObservance = new Set<IpcChannel>([
+  'settings:observance', 'settings:authorizeRecovery', 'settings:recoverObservance',
+  'weather:get', 'auth:lock', 'camera:stop'
+])
+
 /**
  * Run one request through the full pipeline: gate → validate → handler →
  * change broadcast → envelope. Shared by ipcMain (gate: 'pin') and the
@@ -151,6 +156,9 @@ export async function dispatch<K extends IpcChannel>(
   const entry = table.get(channel)
   if (!entry) return { ok: false, error: { code: 'NOT_FOUND', message: 'Unknown channel' } }
   try {
+    if (services.observance.signal().aborted && !duringObservance.has(channel)) {
+      throw new AppError('LOCKED', 'Unavailable during observance')
+    }
     if (opts.gate === 'pin' && PARENT_GATED.has(channel)) services.auth.assertUnlocked()
     const req = entry.schema ? entry.schema.parse(payload) : payload
     const data = (await entry.fn(req)) as IpcContract[K]['res']
@@ -198,6 +206,12 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('app:installUpdate', null, () => services.updater.quitAndInstall())
 
   handle('settings:observance', null, () => services.observance.evaluate())
+  handle('settings:authorizeRecovery', s.pinVerifySchema, ({ pin }) => {
+    if (!services.observance.paused() || !services.auth.pinSet()) return false
+    const valid = services.auth.verifyPin(pin)
+    services.auth.lock()
+    return valid
+  })
   handle('settings:recoverObservance', s.pinVerifySchema, req => services.observance.recover(req.pin))
   handle('settings:shabbat', shabbatRequest, async req => {
     if (req.action === 'validate' && services.observance.signal().aborted) {
@@ -315,7 +329,7 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('meals:getRange', s.mealsRangeSchema, (req) => services.meals.getRange(req.start, req.end))
   handle('meals:set', s.mealSetSchema, (req) => services.meals.set(req.date, req.slot, req.text))
 
-  handle('rss:getFeed', s.rssFeedSchema, (req) => services.rss.getFeed(req.feedId))
+  handle('rss:getFeed', s.rssFeedSchema, (req) => services.rss.getFeed(req.feedId, services.observance.signal()))
 
   handle('birdnet:getDetections', s.birdnetUrlSchema, (req) => services.birdnet.getDetections(req.url))
 
@@ -335,6 +349,7 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('screensaver:listPhotos', null, () => services.kiosk.listPhotos())
   handle('kiosk:previewScreensaver', null, () => services.kiosk.previewScreensaver())
   handle('kiosk:activity', null, () => services.kiosk.reportActivity())
+  handle('kiosk:status', null, () => services.kiosk.status())
 
   handle('companion:getStatus', null, () => services.companion.getStatus())
   handle('companion:issueToken', null, () => services.companion.issueToken())

@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 import { z } from 'zod'
 import type { SettingsService } from '../settingsService'
-import type { WeatherService } from '../weatherService'
+import { WEATHER_REFRESH_MS, type WeatherService } from '../weatherService'
 import type { ObservanceController } from './controller'
 
 const key = 'internal.observance.weather.v1'
@@ -34,7 +34,7 @@ export function createObservanceWeather(settings: SettingsService, weather: Weat
 
   async function prepare() {
     const { phase, interval } = controller.current()
-    if (pending || phase !== 'ready' || !interval?.end) return
+    if (pending || phase !== 'ready' || !interval?.end || !settings.getAll().shabbat.showWeather) return
     const { weather: location, temperatureUnit } = settings.getAll()
     const ms = clock()
     const until = Date.parse(interval.start) - ms
@@ -74,8 +74,24 @@ export function createObservanceWeather(settings: SettingsService, weather: Weat
     const signal = controller.signal()
     if (!signal.aborted) return weather.get(signal)
     const cached = read()
-    const { interval } = controller.current()
+    const { interval, display, phase } = controller.current()
+    if (!display?.showWeather) return null
     const location = controller.weatherLocation()
+    if (phase === 'active' && display.liveWeather && interval && location) {
+      const current = settings.getAll()
+      if (current.weather?.lat === location.lat && current.weather.lon === location.lon &&
+          current.temperatureUnit === location.unit) {
+        try {
+          const live = forecast.parse(await weather.get(AbortSignal.timeout(10_000), interval.tzid))
+          const age = clock() - Date.parse(live.fetchedAt)
+          const today = DateTime.fromMillis(clock(), { zone: interval.tzid }).toISODate()
+          if (age >= 0 && age < WEATHER_REFRESH_MS && live.unit === location.unit &&
+              live.daily.some(day => day.date === today)) return live
+        } catch {
+          // The frozen forecast remains the fallback when a live check fails.
+        }
+      }
+    }
     if (!cached || !interval || cached.entry !== interval.entry || cached.timezone !== interval.tzid) return null
     if (!location || location.lat !== cached.lat || location.lon !== cached.lon || location.unit !== cached.data.unit) return null
     const today = DateTime.fromMillis(clock(), { zone: cached.timezone }).toISODate()

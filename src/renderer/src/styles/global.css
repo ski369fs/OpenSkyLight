@@ -3,6 +3,9 @@
 @import 'tailwindcss';
 @import '../../../shared/styles/tokens.css';
 
+html:has(#root:empty), body:has(#root:empty) { background: #10141c; }
+body:has([data-observance])::after { display: none; }
+
 .dark body::before {
   background:
     radial-gradient(1200px 700px at 8% -10%, rgba(107, 83, 38, 0.18), transparent 60%),

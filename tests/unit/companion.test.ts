@@ -198,7 +198,7 @@ describe('companionServer', () => {
   })
 
   it('uses the IPC validator for authenticated RPC and rejects oversized recurrence arrays', async () => {
-    const services = {} as Services
+    const services = { observance: { signal: () => new AbortController().signal } } as unknown as Services
     const table = buildChannelTable(services)
     const { base, token } = await boot((channel, body) =>
       dispatch(services, table, channel, body, { gate: 'none' })

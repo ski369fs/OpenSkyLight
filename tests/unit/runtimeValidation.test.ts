@@ -22,7 +22,8 @@ it('rejects oversized collections before expanding errors for every invalid entr
 it('checks the PIN gate and rejects invalid settings before mutation', async () => {
   const assertUnlocked = vi.fn()
   const set = vi.fn()
-  const services = { auth: { assertUnlocked }, settings: { set } } as unknown as Services
+  const services = { auth: { assertUnlocked }, settings: { set },
+    observance: { signal: () => new AbortController().signal } } as unknown as Services
   const table = buildChannelTable(services)
   for (const patch of [{ internal: true }, { companion: { enabled: true, port: 'invalid' } }, null]) {
     const result = await dispatch(services, table, 'settings:set', { patch }, { gate: 'pin' })

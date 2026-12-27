@@ -18,12 +18,17 @@ interface TimerState {
   timers: KitchenTimer[]
   add(seconds: number, label?: string): void
   cancel(id: string): void
+  discardExpired(): void
 }
 
 export const useTimers = create<TimerState>()(
   persist(
     (set) => ({
       timers: [],
+      discardExpired: () => set(s => {
+        const timers = s.timers.filter(t => t.endsAt > Date.now())
+        return timers.length === s.timers.length ? s : { timers }
+      }),
       add: (seconds, label) =>
         set((s) => ({
           timers: [

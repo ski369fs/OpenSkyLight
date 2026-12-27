@@ -1,6 +1,22 @@
 import { z } from 'zod'
 
+export const displayDefaults = {
+  suppressInteraction: true, suppressSounds: true, suppressAlerts: true, keepAwake: true,
+  showWeather: true, liveWeather: true, showHebrew: true, showPortion: true, clock24: true, dimming: 35
+}
+export type DisplayPreferences = typeof displayDefaults
+
 export const shabbatConfig = z.strictObject({
+  suppressInteraction: z.boolean().default(true),
+  suppressSounds: z.boolean().default(true),
+  suppressAlerts: z.boolean().default(true),
+  keepAwake: z.boolean().default(true),
+  showWeather: z.boolean().default(true),
+  liveWeather: z.boolean().default(displayDefaults.liveWeather),
+  showHebrew: z.boolean().default(true),
+  showPortion: z.boolean().default(true),
+  clock24: z.boolean().default(true),
+  dimming: z.int().min(0).max(85).default(35),
   automaticRequested: z.boolean(),
   geonameid: z.int().positive().max(999999999),
   tzid: z.string().max(64).regex(/^[A-Za-z_]+(?:\/[A-Za-z_+-]+)+$/).refine(value => {
@@ -25,6 +41,7 @@ export const shabbatConfig = z.strictObject({
 
 export type ShabbatConfig = z.infer<typeof shabbatConfig>
 export const shabbatDefaults: ShabbatConfig = {
+  ...displayDefaults,
   automaticRequested: false, geonameid: 282926, tzid: 'Asia/Jerusalem', israel: true,
   ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5
 }
@@ -41,10 +58,22 @@ export const shabbatRequest = z.discriminatedUnion('action', [
 ])
 export type ShabbatRequest = z.infer<typeof shabbatRequest>
 
+export const displayDay = z.object({
+  date: z.iso.date(), shabbat: z.boolean(), holiday: z.string().optional(), portion: z.string().optional(),
+  begins: z.iso.datetime({ offset: true })
+})
+export type DisplayDay = z.infer<typeof displayDay>
+
 export interface ObservanceState {
+  display?: DisplayPreferences
+  day?: DisplayDay
+  previewOffset?: number
   phase: 'disabled' | 'uncovered' | 'ready' | 'active' | 'hold'
   reason?: 'clock' | 'storage' | 'exit'
   interval?: {
+    days?: DisplayDay[]
+    publishedEnd?: string
+    endSource?: string
     entry: string
     exit: string
     start: string

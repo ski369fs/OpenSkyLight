@@ -26,9 +26,9 @@ export interface CityResult {
   lon: number
 }
 
-const CACHE_TTL_MS = 10 * 60 * 1000
+export const WEATHER_REFRESH_MS = 10 * 60 * 1000
 
-export function createWeatherService(settings: SettingsService) {
+export function createWeatherService(settings: SettingsService, clock = Date.now) {
   let cache: { key: string; data: WeatherDto; atMs: number } | null = null
 
   async function get(signal?: AbortSignal, timezone = 'auto'): Promise<WeatherDto | null> {
@@ -36,7 +36,7 @@ export function createWeatherService(settings: SettingsService) {
     if (!s.weather) return null
     const unit = s.temperatureUnit
     const key = `${s.weather.lat},${s.weather.lon},${unit},${timezone}`
-    if (cache && cache.key === key && Date.now() - cache.atMs < CACHE_TTL_MS) return cache.data
+    if (cache && cache.key === key && clock() - cache.atMs < WEATHER_REFRESH_MS) return cache.data
 
     const url =
       'https://api.open-meteo.com/v1/forecast' +
@@ -45,7 +45,7 @@ export function createWeatherService(settings: SettingsService) {
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
       `&temperature_unit=${unit === 'f' ? 'fahrenheit' : 'celsius'}` +
       '&timezone=' + encodeURIComponent(timezone) + '&forecast_days=5'
-    const res = await fetch(url, { signal })
+    const res = await fetch(url, { signal, redirect: 'error' })
     if (!res.ok) {
       // serve stale data over an error if we have any
       if (cache && cache.key === key) return cache.data
@@ -74,9 +74,9 @@ export function createWeatherService(settings: SettingsService) {
         low: Math.round(body.daily.temperature_2m_min[i]),
         precipProb: body.daily.precipitation_probability_max[i] ?? null
       })),
-      fetchedAt: new Date().toISOString()
+      fetchedAt: new Date(clock()).toISOString()
     }
-    cache = { key, data, atMs: Date.now() }
+    cache = { key, data, atMs: Date.parse(data.fetchedAt) }
     return data
   }
 

@@ -10,7 +10,7 @@ import { createObservanceWeather } from '../../src/main/services/shabbat/weather
 import { createWeatherService } from '../../src/main/services/weatherService'
 import { createIcsSync } from '../../src/main/sync/icsSync'
 import { createSyncManager } from '../../src/main/sync/scheduler'
-import { shabbatDefaults } from '../../src/shared/shabbat'
+import { shabbatConfig, shabbatDefaults } from '../../src/shared/shabbat'
 import { calendar } from '../fixtures/shabbat/data'
 
 const zone = 'Asia/Jerusalem'
@@ -18,6 +18,36 @@ const ms = (iso: string) => DateTime.fromISO(iso, { zone }).toMillis()
 const config = { ...shabbatDefaults, automaticRequested: true, before: 8, after: 11 }
 const hour = 3600000
 const handles: ReturnType<typeof openDatabase>[] = []
+it('loads earlier profiles with conservative display defaults and validates persisted preferences', () => {
+  const old = { automaticRequested: false, geonameid: 282926, tzid: zone, israel: true,
+    ksym: false, candleMinutes: 22, havdalahMinutes: 33, elevation: false, before: 5, after: 5 }
+  expect(shabbatConfig.parse(old)).toEqual(shabbatDefaults)
+  expect(shabbatConfig.parse(old)).toMatchObject({ suppressAlerts: true, suppressSounds: true,
+    suppressInteraction: true, showWeather: true, liveWeather: true, keepAwake: true,
+    showHebrew: true, showPortion: true, clock24: true, dimming: 35 })
+  expect(shabbatConfig.safeParse({ ...old, dimming: 101 }).success).toBe(false)
+})
+
+it('defaults to live weather, respects saved opt-out and keeps the calendar gate closed', async () => {
+  const f = await fixture('2026-12-25T19:00')
+  const c = f.boot()
+  const get = vi.fn(async () => ({
+    temperature: 18, code: 1, isDay: false, unit: 'c' as const, label: 'Test',
+    fetchedAt: new Date(f.clock()).toISOString(),
+    daily: [{ date: '2026-12-25', code: 0, high: 20, low: 14, precipProb: null }]
+  }))
+  const cache = createObservanceWeather(f.settings, { get, searchCity: vi.fn() }, c, f.clock)
+  expect(await cache.get()).toMatchObject({ temperature: 18 })
+  expect(get).toHaveBeenCalledWith(expect.any(AbortSignal), zone)
+  expect(c.signal().aborted).toBe(true)
+  f.settings.set({ shabbat: { ...config, liveWeather: false } })
+  const restarted = f.boot()
+  expect(restarted.evaluate().display?.liveWeather).toBe(false)
+  expect(await createObservanceWeather(f.settings, { get, searchCity: vi.fn() }, restarted, f.clock).get()).toBeNull()
+  f.settings.set({ shabbat: { ...config, showWeather: false, liveWeather: true } })
+  expect(await cache.get()).toBeNull()
+  expect(get).toHaveBeenCalledOnce()
+})
 afterEach(() => {
   for (const h of handles.splice(0)) h.sqlite.close()
   vi.unstubAllGlobals()
@@ -74,7 +104,10 @@ it.each([
   }
   f.move(end - 1)
   expect(c.evaluate().phase).toBe('active')
-  expect(f.publish.mock.calls.map(([s]) => s.phase)).toEqual(['ready', 'active'])
+  const updates = f.publish.mock.calls.map(([s]) => s)
+  expect(updates.map(s => s.phase)).toEqual(['ready', 'active', ...period.transitions.map(() => 'active')])
+  expect(updates.slice(1).map(s => s.day.date)).toEqual(interval!.days!.map(day => day.date))
+  for (const update of updates) expect(update.interval).toEqual(interval)
   f.move(end)
   expect(c.evaluate().phase).not.toBe('active')
   expect(c.paused()).toBe(false)
@@ -113,7 +146,9 @@ it('freezes the accepted interval through edits, loss of schedule, changed setti
   f.sqlite.exec('DELETE FROM shabbat_overrides; DELETE FROM shabbat_periods')
   f.move(ms('2026-05-23T17:30'))
   const restarted = f.boot()
-  expect(restarted.evaluate()).toEqual(state)
+  expect(state.day?.holiday).toBe('Shavuot')
+  expect(restarted.evaluate()).toEqual({ ...state, day: state.interval!.days![1] })
+  expect(restarted.current().day?.shabbat).toBe(true)
   f.move(ms(state.interval!.end!))
   expect(restarted.evaluate().phase).toBe('disabled')
 })
@@ -223,6 +258,7 @@ it('interrupts pending reads and restores a fresh request signal after normal ex
 
 it('labels partial coverage and never serves an expired day or a different weather location', async () => {
   const f = await fixture()
+  f.settings.set({ shabbat: { ...config, liveWeather: false } })
   const c = f.boot()
   c.evaluate()
   const get = vi.fn(async () => ({
@@ -239,6 +275,30 @@ it('labels partial coverage and never serves an expired day or a different weath
   f.move(ms('2026-12-26T12:00'))
   expect(await cache.get()).toBeNull()
   expect(get).toHaveBeenCalledOnce()
+})
+
+it('reuses fresh Open-Meteo readings and labels the saved fallback after an HTTP failure', async () => {
+  const f = await fixture()
+  const c = f.boot()
+  c.evaluate()
+  const response = (temperature: number) => Response.json({
+    current: { temperature_2m: temperature, weather_code: 1, is_day: 1 },
+    daily: { time: ['2026-12-25'], weather_code: [1], temperature_2m_max: [21],
+      temperature_2m_min: [14], precipitation_probability_max: [0] }
+  })
+  const request = vi.fn().mockResolvedValueOnce(response(17)).mockResolvedValueOnce(response(19))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', request)
+  const cache = createObservanceWeather(f.settings, createWeatherService(f.settings, f.clock), c, f.clock)
+  await cache.prepare()
+  f.move(ms('2026-12-25T19:00'))
+  expect(await cache.get()).toMatchObject({ temperature: 19 })
+  f.move(f.clock() + 599_999)
+  expect(await cache.get()).not.toHaveProperty('cached')
+  expect(request).toHaveBeenCalledTimes(2)
+  f.move(f.clock() + 1)
+  expect(await cache.get()).toMatchObject({ temperature: 17, cached: { timezone: zone } })
+  expect(request).toHaveBeenCalledTimes(3)
 })
 
 it('keeps a local five-day snapshot for a multi-day observance despite outages and restart', async () => {
@@ -264,13 +324,14 @@ it('keeps a local five-day snapshot for a multi-day observance despite outages a
   const result = await stored.get()
   expect(result).toMatchObject({ temperature: 26, cached: { complete: true, timezone: zone, validThrough: '2026-05-25' } })
   expect(result?.daily[0].date).toBe('2026-05-22')
-  expect(get).toHaveBeenCalledTimes(2)
+  expect(get).toHaveBeenCalledTimes(3)
   f.move(ms('2026-05-24T08:00'))
   await expect(stored.get()).rejects.toThrow('offline')
 })
 
 it('does not request a missing forecast or run calendar sync while active, then resumes', async () => {
   const f = await fixture('2026-12-25T20:00')
+  f.settings.set({ shabbat: { ...config, liveWeather: false } })
   const c = f.boot()
   const get = vi.fn()
   const cache = createObservanceWeather(f.settings, { get, searchCity: vi.fn() }, c, f.clock)

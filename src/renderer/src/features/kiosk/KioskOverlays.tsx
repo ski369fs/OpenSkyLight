@@ -98,10 +98,13 @@ export function KioskOverlays() {
   }, [covered, setCovered])
 
   useEffect(() => {
+    let initial = true
     const offIdle = window.osl.on('push:kioskIdle', (d) => {
+      initial = false
       setScreensaver((d as { state?: string })?.state === 'screensaver')
     })
     const offSleep = window.osl.on('push:sleepState', (d) => {
+      initial = false
       const isSleeping = Boolean((d as { sleeping?: boolean })?.sleeping)
       setSleeping(isSleeping)
       if (!isSleeping) {
@@ -110,7 +113,13 @@ export function KioskOverlays() {
         if (overrideTimer.current) window.clearTimeout(overrideTimer.current)
       }
     })
+    void ipcInvoke('kiosk:status', undefined).then(status => {
+      if (!initial) return
+      setSleeping(status.sleeping)
+      setScreensaver(status.screensaverOn)
+    }).catch(() => { /* The observance gate may have closed during mount. */ })
     return () => {
+      initial = false
       offIdle()
       offSleep()
     }

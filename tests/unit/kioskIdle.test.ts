@@ -65,6 +65,30 @@ describe('kiosk image protocols', () => {
 })
 
 describe('kiosk idle detection', () => {
+  it('gives the observance priority and restores the normal sleep and idle policy', () => {
+    setPlatform('win32')
+    vi.setSystemTime(new Date(2026, 11, 25, 22))
+    electronMock.powerMonitor.getSystemIdleTime.mockReturnValue(600)
+    const preferences = { screensaver: { folder: '/photos', idleMinutes: 1 },
+      sleep: { enabled: true, start: '21:00', end: '06:00' } }
+    const original = structuredClone(preferences)
+    const kiosk = createKiosk({ settings: { getAll: () => preferences } as never, broadcast: vi.fn() })
+    kiosk.start()
+    vi.advanceTimersByTime(5000)
+    expect(kiosk.status()).toEqual({ sleeping: true, screensaverOn: true })
+    kiosk.observe(true, true)
+    vi.advanceTimersByTime(60000)
+    expect(kiosk.status()).toEqual({ sleeping: false, screensaverOn: false })
+    kiosk.observe(true, false)
+    expect(kiosk.status()).toEqual({ sleeping: true, screensaverOn: false })
+    kiosk.observe(false, true)
+    vi.advanceTimersByTime(5000)
+    expect(kiosk.status()).toEqual({ sleeping: true, screensaverOn: true })
+    expect(preferences).toEqual(original)
+    kiosk.stop()
+    electronMock.powerMonitor.getSystemIdleTime.mockReturnValue(0)
+  })
+
   it('on Linux uses renderer-reported activity, not powerMonitor', () => {
     setPlatform('linux')
     const { kiosk, states } = makeKiosk()

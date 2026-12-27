@@ -100,7 +100,13 @@ Use [the settings procedure](DEPLOYMENT.md#shabbat-schedule-preview) to validate
 
 The main process evaluates grouped intervals before the first window opens in an explicitly isolated test profile. [Recovery and service coordination](DEPLOYMENT.md#isolated-observance-controller) cover frozen boundaries, clock faults, administrative recovery and cached forecasts. Production activation requires separate approval.
 
-Outstanding work includes the full printed year including Yom Kippur, permission review for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, touch controls, sound and notification suppression, optional live weather and the display.
+[Phase 4 hosted CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52013305316) passed at `2ef6366d8f91e181e63c9d5af88470fe904ba8c6` on Windows and Linux. Each job passed 251 unit tests, all 13 offline suites and packaged smoke checks. A cold boot beyond the saved exit requires clock confirmation.
+
+### Phase 5 — Local display review
+
+The isolated [display preview](DEPLOYMENT.md#observance-display-preview) uses the main controller’s selected day, frozen exit and resume time. It supports bilingual greetings, static local artwork, dimming, input restrictions, notification and audio controls, cached forecasts and optional Open-Meteo updates. Review combined holidays and greeting changes across uninterrupted periods. Validate brightness and the deliberate parent recovery gesture on the physical touchscreen.
+
+Outstanding work includes hosted Phase 5 verification, the full printed year including Yom Kippur, permission review for recurring KSYM access, physical kiosk acceptance, power-loss recovery, trusted clock verification, and explicit approval before production activation.
 
 ### Calendar approval
 
@@ -118,7 +124,7 @@ Support annual schedule imports with a preview, timezone and date checks, duplic
 - Resolve consecutive holy days as one uninterrupted interval. Keep touch suppression active through internal boundaries even when the greeting or date changes.
 - Evaluate persisted intervals in Electron main at startup, resume and time changes. After power loss, restore active restrictions before exposing interactive controls, even offline. Test a full NAS and Pi restart during an active period.
 - Show a dimmed, static candle scene, Shabbat Shalom or appropriate holiday greeting, current time, date, weekly Torah portion where applicable, end time, current weather and tomorrow's forecast.
-- Default to weather cached before Shabbat. Refresh before entry, prevent background weather requests throughout the interval and show when cached data is unavailable or stale. Allow live updates by explicit configuration.
+- Default to live Open-Meteo weather during Shabbat and Yom Tov. Respect saved opt-outs. Prepare and retain a forecast before entry. Show a timestamp on cached fallback and indicate unavailable coverage. Calendar synchronization remains suspended.
 - Make touch suppression configurable. Silence notifications, alarms and timers. Coordinate with kiosk sleep and screensaver behavior. Verify normal behavior returns only after final exit.
 - Simulate entry, exit, overrides, offline restart, DST and consecutive Shabbat/Yom Tov transitions before rollout.
 

@@ -102,7 +102,7 @@ export function parseFeedXml(xml: string, limit = MAX_ITEMS): { title: string | 
 export function createRssService() {
   const cache = new Map<string, { data: NewsFeedDto; atMs: number }>()
 
-  async function getFeed(feedId: string): Promise<NewsFeedDto> {
+  async function getFeed(feedId: string, pause?: AbortSignal): Promise<NewsFeedDto> {
     const preset = presetById(feedId)
     if (!preset) throw notFound('News feed')
 
@@ -111,7 +111,7 @@ export function createRssService() {
 
     try {
       const res = await fetch(preset.url, {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), ...(pause ? [pause] : [])]),
         headers: { 'User-Agent': 'OpenSkyLight/1.0 (family calendar display)' }
       })
       if (!res.ok) throw new Error(`Feed returned HTTP ${res.status}`)

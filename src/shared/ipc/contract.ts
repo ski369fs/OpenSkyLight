@@ -40,6 +40,7 @@ export type IpcContract = {
 
   'settings:getAll': { req: void; res: AppSettings }
   'settings:observance': { req: void; res: import('../shabbat').ObservanceState }
+  'settings:authorizeRecovery': { req: { pin: string }; res: boolean }
   'settings:recoverObservance': { req: { pin: string }; res: import('../shabbat').ObservanceState }
   'settings:shabbat': { req: import('../shabbat').ShabbatRequest; res: import('../shabbat').ScheduleView }
   'settings:set': { req: { patch: Partial<AppSettings> }; res: AppSettings }
@@ -177,6 +178,7 @@ export type IpcContract = {
   'kiosk:previewScreensaver': { req: void; res: void }
   /** Renderer-reported user activity (throttled); drives idle detection on Linux. */
   'kiosk:activity': { req: void; res: void }
+  'kiosk:status': { req: void; res: { sleeping: boolean; screensaverOn: boolean } }
 
   'companion:getStatus': {
     req: void
