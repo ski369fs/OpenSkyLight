@@ -1,6 +1,6 @@
 # Family release roadmap
 
-Production runs `family-v1.0.4` from `474549928690865c3830c64a3aff0591b93194f9` as of 26 December 2026. See the [deployment record](DEPLOYMENT.md). `family-v1.1.0` is in release preparation. The next development priority is `family-v1.2.0` Companion Local/Remote Automatic Connection Failover.
+Production runs `family-v1.1.0` from `be0ff96729c48560d0ce9024ff7b4920084978d8` as of 27 December 2026. See the [deployment record](DEPLOYMENT.md#family-v110-upgrade-and-rollback). The next development priority is `family-v1.2.0` Companion Local/Remote Automatic Connection Failover.
 
 ## family-v1.0.3 — Security and dependency maintenance
 
@@ -88,7 +88,9 @@ The final revision passed Windows and Linux CI, Synology offline verification wi
 
 ## family-v1.1.0 — Automatic Shabbat and Yom Tov Mode
 
-Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`. The current candidate enables real-time activation only on explicit Settings opt-in. New and upgraded v1.0.4 profiles default to off. See [upgrade and rollback](DEPLOYMENT.md#family-v110-upgrade-and-rollback).
+Completed and deployed. The [release revision](https://github.com/ski369fs/OpenSkyLight/actions/runs/52113174886) passed Windows and Linux CI. Synology verification and production migration 002 passed. Automatic activation requires explicit Settings opt-in. New and upgraded v1.0.4 profiles default to off.
+
+Branch `feature/shabbat-mode` · [Phase 2 hosted verification](https://github.com/ski369fs/OpenSkyLight/actions/runs/52008350141) passed on Windows and Linux at `e01ca07182afe0eda09eb58747ee8525c0ba5448`.
 
 ### Phase 3 — Schedule administration
 
@@ -143,6 +145,8 @@ Support annual schedule imports with a preview, timezone and date checks, duplic
 ## family-v1.2.0 — Companion Local/Remote Automatic Connection Failover
 
 Proposed branch `feature/companion-failover`
+
+Start with an architecture investigation of split DNS and the existing PWA. Evaluate whether one trusted HTTPS origin can serve both network paths before proposing application changes.
 
 Let the companion move between home Wi-Fi and cellular data without asking users to select a network. Before choosing an implementation, review the existing PWA architecture, iOS restrictions, browser origins, CORS, mixed content, local network permissions and service worker behavior.
 

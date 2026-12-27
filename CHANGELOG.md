@@ -1,6 +1,8 @@
 # Family changelog
 
-## family-v1.1.0 — Release candidate
+## family-v1.1.0 — 2026-12-27
+
+Deployed on Synology from `be0ff96729c48560d0ce9024ff7b4920084978d8`. Production migrated from schema 1 to 2 with integrity and foreign key checks passing. The owner waived the remaining manual checks.
 
 - Enable automatic Shabbat and Yom Tov mode in Settings. It starts off by default. Consecutive holy days share one continuous interval. New profiles enter five minutes early and resume at the selected ending time. Saved margins and display preferences take precedence.
 - Maintain Hebcal coverage, retain validated local times and support date-specific overrides and CSV imports. Recurring KSYM retrieval remains permission-gated.

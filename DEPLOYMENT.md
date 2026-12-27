@@ -8,9 +8,15 @@ Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never co
 
 Local Windows release preparation passed type checking, 282 unit tests including schema-1 upgrade and recovery, both builds and all 13 offline suites. The unsigned unpacked Windows smoke test used the installed Electron distribution and verified default-off behavior, explicit activation on the real clock and a frozen restart with a simulated clock rejected. Live news passed. Live weather passed after retrying with `NODE_USE_SYSTEM_CA=1` for a local certificate-chain failure. Keep TLS verification enabled.
 
-Production remains on family-v1.0.4 until separately approved. The owner reports Windows and Linux CI at `ce64e0a81ab0df4ec7ff5cf73df5ca2e572321b1` passed 282 unit tests, 13 offline suites, builds, packaging and packaged smoke tests. Synology image `sha256:523f6329b729ef7da61f6b9757de0f86a581634bd8026e0cdd9bcbd51466072a` passed native SQLite, offline startup and three restarts. Both precede the release activation change. Verify the final revision separately.
+On 27 December 2026 the owner confirmed successful Synology deployment of `be0ff96729c48560d0ce9024ff7b4920084978d8`. [Hosted CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52113174886) passed on Windows and Linux with 282 unit tests, 13 offline suites, builds, packaging and packaged opt-in, restart and simulated-clock rejection checks. The informational production audit reported seven moderate findings.
+
+- Production image `openskylight:family-v1.1.0` has ID `sha256:e28f6c393b653a875c26a3268e425f0e98f416ac90edb6dcdb486c32a1531d8b`. The owner confirmed normal operation and zero production container restarts. Native SQLite, offline startup and three restarts passed in disposable verification.
+- The pre-upgrade configuration backup and database integrity were verified. Production migration from schema 1 to 2 succeeded. Integrity returned `ok`, foreign key checks found no violations and all three Shabbat tables were present.
+- Use `openskylight:rollback-v1.0.4` only with the matching verified pre-migration configuration backup. Keep its location in private operations records. The rollback procedure has not been rehearsed.
 
 The owner waived remaining manual acceptance for this release. Pending physical checks, including both recovery paths, kiosk behavior and zero-minute exit on the final image, have no new pass result. Full-year printed validation, trusted clock and simultaneous power-loss recovery, network isolation verification and a restore rehearsal remain deferred. Live recurring KSYM is still blocked.
+
+### Upgrade and recovery procedure
 
 1. Before an approved upgrade, verify the exact candidate image and revision on isolated storage. Retain the previous image ID and private stack settings. Stop the old service in Portainer and confirm no writers. Copy the **entire** profile, including hidden files, keys and SQLite WAL/SHM files if present, preserving permissions. Compare files and protect the original backup from writes.
 2. On a separate offline working copy check `PRAGMA user_version` (1), `PRAGMA integrity_check` (ok) and `PRAGMA foreign_key_check` (no rows). Verify migration on an isolated copy. Stop if verification fails. First launch applies migration 002 transactionally even with automatic mode off.
