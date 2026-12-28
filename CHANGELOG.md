@@ -1,5 +1,11 @@
 # Family changelog
 
+## family-v1.2.0 — Release candidate
+
+- Configure [COMPANION_PUBLIC_URL](DEPLOYMENT.md#companion-pairing-behind-a-reverse-proxy) to advertise one trusted HTTP or HTTPS base in Settings, pairing links and QR codes. Public URL installations show DNS and reverse proxy guidance. Without it, LAN discovery, COMPANION_HOST and firewall guidance remain unchanged.
+- Use split DNS for local and remote access through one HTTPS origin. The companion keeps its existing pairing and same-origin API behavior. It does not probe alternate hosts or switch endpoints itself.
+- The listener, internal port, upstream version 0.8.0 and database schema 2 are unchanged. [Physical and infrastructure acceptance](ROADMAP.md#companion-acceptance) remains pending.
+
 ## family-v1.1.0 — 2026-12-27
 
 Deployed on Synology from `be0ff96729c48560d0ce9024ff7b4920084978d8`. Production migrated from schema 1 to 2 with integrity and foreign key checks passing. The owner waived the remaining manual checks.

@@ -126,8 +126,10 @@ describe('companionServer', () => {
 
   it('uses the preferred LAN address or localhost and preserves the legacy host override', () => {
     const address = pickLanAddresses()[0] ?? 'localhost'
+    expect(pairingServer().instance.getStatus().publicUrlConfigured).toBe(false)
     expect(pairingServer().instance.issueToken().url).toMatch('http://' + address + ':8420/#t=')
     vi.stubEnv('COMPANION_HOST', 'lan.example')
+    expect(pairingServer().instance.getStatus().publicUrlConfigured).toBe(false)
     expect(pairingServer().instance.issueToken().url).toMatch('http://lan.example:8420/#t=')
   })
 
@@ -139,6 +141,7 @@ describe('companionServer', () => {
     vi.stubEnv('COMPANION_HOST', 'lan.example')
     vi.stubEnv('COMPANION_PUBLIC_URL', input)
     const { instance, tokens } = pairingServer()
+    expect(instance.getStatus().publicUrlConfigured).toBe(true)
     const { url } = instance.issueToken()
     const token = url.split('#t=')[1]
     expect(url).toBe(base + '#t=' + token)

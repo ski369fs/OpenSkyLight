@@ -261,12 +261,13 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     start(port)
   }
 
-  function getStatus(): { running: boolean; port: number; urls: string[]; pairedCount: number; lastError: string | null } {
+  function getStatus() {
     const { port } = deps.settings.getAll().companion
     const running = server !== null && boundPort !== null
     return {
       running,
       port,
+      publicUrlConfigured: publicUrl !== undefined,
       urls: !running || publicUrl === null ? [] : publicUrl ? [publicUrl]
         : pickLanAddresses().map((ip) => `http://${ip}:${boundPort}/`),
       pairedCount: deps.tokens.count(),

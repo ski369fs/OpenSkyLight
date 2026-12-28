@@ -183,7 +183,7 @@ export type IpcContract = {
 
   'companion:getStatus': {
     req: void
-    res: { running: boolean; port: number; urls: string[]; pairedCount: number; lastError: string | null }
+    res: { running: boolean; port: number; publicUrlConfigured: boolean; urls: string[]; pairedCount: number; lastError: string | null }
   }
   /** Mints a fresh pairing token (parent-gated); the token only ever lives in the URL fragment. */
   'companion:issueToken': { req: void; res: { url: string } }

@@ -983,7 +983,9 @@ function CompanionSection() {
       <div className="flex flex-col gap-3 rounded-2xl bg-paper-deep/50 p-4">
         <div className="flex items-center gap-3">
           <span className="flex-1 text-base font-semibold text-ink-soft">
-            Let phones on your home Wi-Fi edit lists, meals, and chores
+            {status?.publicUrlConfigured
+              ? 'Let paired phones edit lists, meals, and chores using your companion URL.'
+              : 'Let phones on your home Wi-Fi edit lists, meals, and chores'}
           </span>
           <Toggle
             checked={companion.enabled}
@@ -1033,7 +1035,9 @@ function CompanionSection() {
               )}
             </div>
             <p className="text-sm font-semibold text-ink-faint">
-              {appInfo?.platform === 'linux' ? (
+              {status?.publicUrlConfigured ? (
+                "If phones can't connect, check your configured companion URL, DNS, and reverse proxy settings."
+              ) : appInfo?.platform === 'linux' ? (
                 <>
                   If phones can't connect, open the port in the firewall:{' '}
                   <span className="font-mono font-bold">sudo ufw allow {companion.port}/tcp</span>

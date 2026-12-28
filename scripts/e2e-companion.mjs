@@ -81,6 +81,8 @@ try {
   await page.getByLabel('Settings').click()
   await page.getByRole('button', { name: 'General' }).click()
   await page.getByText('Serving at ' + publicOrigin + '/', { exact: true }).waitFor()
+  await page.getByText('Let paired phones edit lists, meals, and chores using your companion URL.', { exact: true }).waitFor()
+  await page.getByText("If phones can't connect, check your configured companion URL, DNS, and reverse proxy settings.", { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Pair a phone' }).click()
   const qr = page.getByAltText('Pairing QR code')
   const link = await qr.locator('..').locator('p').first().innerText()
