@@ -1,6 +1,6 @@
 # Family release roadmap
 
-Production runs `family-v1.1.0` from `be0ff96729c48560d0ce9024ff7b4920084978d8` as of 27 December 2026. See the [deployment record](DEPLOYMENT.md#family-v110-upgrade-and-rollback). The `family-v1.2.0` release candidate uses a single companion URL with split DNS.
+Production runs `family-v1.2.0` from `b5a70ce4e8ac9d12646d31665681e2821969b962` as of 28 December 2026. See the [production record](DEPLOYMENT.md#production-record--family-v120) and [streamlined workflow](DEPLOYMENT.md#streamlined-workflow-for-small-features).
 
 ## family-v1.0.3 — Security and dependency maintenance
 
@@ -144,7 +144,7 @@ Support annual schedule imports with a preview, timezone and date checks, duplic
 
 ## family-v1.2.0 — Companion public URL and split DNS
 
-Release candidate on `feature/companion-connectivity`. Configure one trusted HTTPS hostname through [COMPANION_PUBLIC_URL](DEPLOYMENT.md#companion-pairing-behind-a-reverse-proxy). Home DNS resolves it to the local reverse proxy and public DNS resolves it to the remote access endpoint. Both must serve the same trusted instance and certificate hostname. Keep noVNC private.
+Released from `feature/companion-connectivity`. The selected split DNS design uses one trusted HTTPS hostname through [COMPANION_PUBLIC_URL](DEPLOYMENT.md#companion-pairing-behind-a-reverse-proxy). Home DNS should resolve it to the local reverse proxy and public DNS to the remote access endpoint. Both must serve the same trusted instance and certificate hostname. Keep noVNC private.
 
 The PWA uses origin-specific storage and relative RPC paths. Keeping the same scheme, hostname and port preserves the browser origin across networks. A phone moving from a legacy LAN URL may need to pair once at the new origin. DNS caching and existing connections can delay route changes. Split DNS alone cannot detect an unhealthy local proxy or guarantee immediate recovery.
 
@@ -154,17 +154,19 @@ Phase 2 adds six-digit pairing inside the installed app. The owner confirmed tha
 
 The owner verified Phase 1 on Synology at `d26ea7e4de542584530f67f900fc07de1620d092`, image `sha256:228549bde02dcc59ea878496ec586659301795a675387c4b214ad18ad4b024de`. Native SQLite, offline container startup and three consecutive restarts passed. Settings and the pairing dialog showed the HTTPS base, retained internal port 8420 and preserved the token fragment. The QR rendered. This evidence predates the release text and version changes.
 
-Pending checks for the final candidate
+On the deployed revision the owner confirmed six-digit pairing on a physical iPhone. The separate manual test deployment and additional backup database integrity check were intentionally skipped.
 
-- Scan a fresh QR in Safari and verify the trusted destination and fragment removal. Generate another invitation, open the installed iPhone app and enter or paste all six digits there. Verify both sessions survive relaunch and can edit a synthetic list. Confirm reuse, expiry, regeneration and revocation behavior without recording secrets. Physical verification of the new flow remains pending.
+Outstanding physical and infrastructure checks
+
+- Verify the released QR destination and fragment removal in Safari. Check extended pairing persistence in Safari and the installed app across repeated relaunches, phone restart and normal use. Verify edits, expiry, replay rejection, regeneration and revocation on the device without recording secrets.
 - Verify local and public DNS routes independently. Switch Wi-Fi to cellular and back during reads and writes. Confirm the same instance, retained pairing, correct routing after cached connections expire and no duplicated or missing edits.
 - Disconnect home internet while keeping the LAN available. Test local DNS, cold startup and authenticated operations. Separately test complete loss of connectivity and recovery. Offline container startup does not establish offline phone access.
 - Test Cloudflare Access with authorized and unauthorized remote sessions, expiry, sign-in redirects and renewed access in Safari and the installed PWA. Verify no credential leakage, unintended unpairing or public noVNC route.
-- Verify certificate trust and hostname on both routes. Rehearse renewal and proxy reload, then verify the renewed chain and continued pairing from the iPhone.
+- Verify automatic certificate renewal and proxy reload, then check the renewed chain, hostname and continued iPhone access on both routes.
 
 ### Deferred application-level failover
 
-The following requirements are retained for a future decision if split DNS proves insufficient. They are outside the v1.2.0 release candidate.
+The following requirements are retained for a future decision if split DNS proves insufficient. They were outside the v1.2.0 release.
 
 Let the companion move between home Wi-Fi and cellular data without asking users to select a network. Before choosing an implementation, review the existing PWA architecture, iOS restrictions, browser origins, CORS, mixed content, local network permissions and service worker behavior.
 

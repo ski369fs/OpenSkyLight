@@ -4,6 +4,17 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Production record — family-v1.2.0
+
+On 28 December 2026 the owner confirmed successful Synology deployment and six-digit companion pairing on a physical iPhone.
+
+- Deployed source and annotated family tag target `b5a70ce4e8ac9d12646d31665681e2821969b962`.
+- Running Docker tag `openskylight:family-v1.2.0-rc-b5a70ce4e8ac`, image ID `sha256:99ab60fd8940aa865d826dc60594fdf0d1e546b22723b729f65f88e0a6393097`. The deployed image retained its candidate name.
+- [Windows and Linux CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52306643457) each passed 306 unit tests, 13 offline suites, type checking, builds, packaging and packaged smoke tests. The informational production audit reported seven moderate findings.
+- The owner confirmed the Synology build, native SQLite compatibility, offline startup and three consecutive disposable container restarts. Schema 2 is unchanged.
+- The owner **intentionally skipped** the separate manual test deployment and additional backup database integrity check. Disposable checks do not verify backup integrity or restoration.
+- [Outstanding acceptance](ROADMAP.md#companion-acceptance) includes extended pairing persistence, Wi-Fi and cellular transitions, internet outage recovery, Cloudflare Access session expiration and automatic certificate renewal.
+
 ## family-v1.1.0 upgrade and rollback
 
 Local Windows release preparation passed type checking, 282 unit tests including schema-1 upgrade and recovery, both builds and all 13 offline suites. The unsigned unpacked Windows smoke test used the installed Electron distribution and verified default-off behavior, explicit activation on the real clock and a frozen restart with a simulated clock rejected. Live news passed. Live weather passed after retrying with `NODE_USE_SYSTEM_CA=1` for a local certificate-chain failure. Keep TLS verification enabled.
@@ -378,7 +389,7 @@ Family tags use `family-vX.Y.Z`. The existing release workflow matches `v*`. Do 
 
 ## Family version consistency
 
-Use the approved Git tag `family-vX.Y.Z` as the family release identifier. Carry that exact value into the application's displayed family version and the Docker image tag for the same revision. Keep upstream package versions and updater conventions independent. Supply the family label through separate build metadata and retain upstream display behavior for builds without that label. Before promotion verify the displayed version, Git tag target and tagged image revision agree. Record the image digest privately.
+Use `family-vX.Y.Z` for the family metadata and annotated Git tag. Keep upstream package versions and updater conventions independent. Docker may retain the verified candidate name with its revision suffix. Match the displayed version, full image revision label and immutable image ID to the approved build. At closeout verify that the peeled Git tag points to that deployed source even if documentation has advanced.
 
 ## Companion pairing behind a reverse proxy
 
@@ -414,6 +425,17 @@ For promotion, record the verified image ID and revision, retain the previous im
 4. Stop if isolation is uncertain. Resolve discrepancies and obtain explicit approval for the target deployment.
 
 ## Test and release sequence
+
+### Streamlined workflow for small features
+
+For a small, well-defined change, agree on scope, acceptance checks and authorized actions up front. Use the standard sequence below for higher-risk work such as migrations or infrastructure changes.
+
+1. In one approved pass implement on a feature branch, run automated tests, type checking, builds, offline E2E and whitespace checks, then commit and push after local success. Monitor Windows and Linux CI on the exact SHA. Stop on unexpected failures.
+2. Build once from that SHA in the isolated test checkout with `bash docker/phase2c-test.sh build`. Record the revision label and image ID. Run `bash docker/phase2c-test.sh offline` and confirm the same ID after all three restarts. Record any explicitly waived tests.
+3. With production approval, preserve the previous image and stack, stop writers and back up the complete configuration. Verify the backup and rollback path. Deploy the exact tested image through Portainer without pulling or rebuilding.
+4. Confirm the running ID and perform focused physical acceptance on the affected devices. Record passed, skipped and outstanding checks separately. With integration and tag approval, preserve the deployed SHA in the annotated family tag and commit closeout documentation separately.
+
+### Standard sequence
 
 1. Complete local checks and feature acceptance tests. Record the approved revision and build a uniquely tagged candidate.
 2. After the isolation check and test approval, update only the existing Portainer test stack. Inspect startup, migrations and logs. Validate the candidate on the actual touchscreen and an isolated companion. Record results.

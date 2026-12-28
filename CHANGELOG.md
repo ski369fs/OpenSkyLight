@@ -1,11 +1,13 @@
 # Family changelog
 
-## family-v1.2.0 — Release candidate
+## family-v1.2.0 — 2026-12-28
+
+Deployed on Synology from `b5a70ce4e8ac9d12646d31665681e2821969b962`. The owner confirmed six-digit pairing on a physical iPhone. See the [production record](DEPLOYMENT.md#production-record--family-v120).
 
 - Configure [COMPANION_PUBLIC_URL](DEPLOYMENT.md#companion-pairing-behind-a-reverse-proxy) to advertise one trusted HTTP or HTTPS base in Settings, pairing links and QR codes. Public URL installations show DNS and reverse proxy guidance. Without it, LAN discovery, COMPANION_HOST and firewall guidance remain unchanged.
 - Pair an installed Home Screen app directly with a six-digit code. The code, QR and full link share one five-minute invitation. Only the first redemption succeeds. Existing paired devices keep their credentials.
 - Use split DNS for local and remote access through one HTTPS origin. The companion keeps its same-origin API behavior. It does not probe alternate hosts or switch endpoints itself.
-- The listener, internal port, upstream version 0.8.0 and database schema 2 are unchanged. [Physical and infrastructure acceptance](ROADMAP.md#companion-acceptance) remains pending.
+- The listener, internal port, upstream version 0.8.0 and database schema 2 are unchanged. [Extended device and infrastructure checks](ROADMAP.md#companion-acceptance) remain open.
 
 ## family-v1.1.0 — 2026-12-27
 
