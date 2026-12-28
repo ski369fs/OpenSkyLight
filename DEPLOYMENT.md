@@ -45,7 +45,7 @@ Migration 002 adds `shabbat_publications`, `shabbat_periods` and `shabbat_overri
 4. Export the year after resolving held boundaries. The CSV uses `entry_date,entry_time,exit_date,exit_time`, ISO Gregorian dates and local 24-hour evening times from 12:00 through 23:59. Keep one row per continuous observance, including consecutive holy days. A subset is allowed. Omit unchanged rows if desired. Use plain UTF-8 CSV without quotes, up to 16 KiB.
 5. Select the file, review changed times and protected overrides, then apply. Changed times become imported overrides. Explicit replacement applies to both manual and imported overrides. A stale preview must be repeated. Keep exported schedules private.
 
-After building, run `npm run e2e:offline` for all 13 suites including the isolated fixture-based Shabbat test. Run `node scripts/e2e-shabbat.mjs` to repeat it alone. The test uses a temporary profile and save path, restarts Electron and writes review screenshots to ignored `shots/`. The Docker verification helper now expects schema version 2 for this branch. Keep using the matching helper from each released revision for older images.
+After building, run `npm run e2e:offline` for all 14 suites including the isolated fixture-based Shabbat test. Run `node scripts/e2e-shabbat.mjs` to repeat it alone. The test uses a temporary profile and save path, restarts Electron and writes review screenshots to ignored `shots/`. The Docker verification helper expects schema version 2 for this branch. Keep using the matching helper from each released revision for older images.
 
 ## Calendar maintenance acceptance
 
@@ -390,6 +390,16 @@ Family tags use `family-vX.Y.Z`. The existing release workflow matches `v*`. Do 
 ## Family version consistency
 
 Use `family-vX.Y.Z` for the family metadata and annotated Git tag. Keep upstream package versions and updater conventions independent. Docker may retain the verified candidate name with its revision suffix. Match the displayed version, full image revision label and immutable image ID to the approved build. At closeout verify that the peeled Git tag points to that deployed source even if documentation has advanced.
+
+## Keyboard and cursor acceptance
+
+Use the existing stack, ports, mounts, startup and noVNC connection options. The image serves separate styles for the two pages. Leave the shared x11vnc cursor suppressed. Do not issue remote cursor commands. A browser reload may be needed to load the new stylesheet.
+
+1. Run `node scripts/e2e-keyboard.mjs` after building. The test uses a disposable Electron profile and simulated noVNC elements. On the NAS the offline helper verifies both served pages and styles on startup and each restart.
+2. Open `kiosk.html` on the physical Pi and `vnc.html` on a desktop simultaneously. Check one local desktop arrow, no Pi cursor or toolbar, correct click alignment, touch scrolling, fullscreen and reconnection. Reload each browser independently and check again. Both clients still control one desktop.
+3. In Settings → General → On-screen keyboard, Automatic (default) opens on tap or click and hides on physical typing. Always also opens on focus, including Tab and autofocus. Off leaves physical typing and PIN controls available. Done or Escape hides the tray. Tap the field again to reopen it. The preference applies to the shared dashboard. Keep Automatic for mixed desktop and touchscreen use.
+4. Test Hebrew and English in events, list names and items, meals, family names, chores, rewards and city search. Verify selection replacement, backspace, spaces, punctuation and switching languages. Check timezone and numeric timing fields without saving changes. Verify the companion port keypad without applying a port change. Check visibility in sheets and popups at kiosk scale.
+5. Confirm physical typing, PIN entry, pinch prevention, existing companion access and native phone keyboards. Verify restrictions during an approved observance test. Record actual hardware results separately.
 
 ## Companion pairing behind a reverse proxy
 

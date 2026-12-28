@@ -7,6 +7,24 @@ import { eventPeople } from '../../src/main/db/schema'
 import { buildChannelTable, dispatch, type Services } from '../../src/main/ipc/router'
 import { createPeopleService } from '../../src/main/services/peopleService'
 import { eventPatchSchema, settingsPatchSchema } from '../../src/shared/ipc/schemas'
+import { createSettingsService } from '../../src/main/services/settingsService'
+
+it('defaults older profiles to automatic keyboard activation and validates each persisted mode', () => {
+  const { db, sqlite } = openDatabase(':memory:')
+  try {
+    const settings = createSettingsService(db)
+    settings.set({ timeFormat: '24h' })
+    expect(settings.getAll().keyboardMode).toBe('auto')
+    for (const keyboardMode of ['always', 'off', 'auto']) {
+      const { patch } = settingsPatchSchema.parse({ patch: { keyboardMode } })
+      settings.set(patch)
+      expect(createSettingsService(db).getAll()).toMatchObject({ keyboardMode, timeFormat: '24h' })
+    }
+    expect(settingsPatchSchema.safeParse({ patch: { keyboardMode: 'unknown' } }).success).toBe(false)
+  } finally {
+    sqlite.close()
+  }
+})
 
 it('rejects oversized collections before expanding errors for every invalid entry', () => {
   const invalid = Array(10000).fill(null)

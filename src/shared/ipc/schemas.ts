@@ -146,6 +146,7 @@ export const settingsPatchSchema = z.object({
       defaultView: z.enum(['home', 'day', 'week', 'month', 'agenda', 'chores', 'lists']).optional(),
       homeLayout: z.array(homeTileSchema).max(24).optional(),
       timeFormat: z.enum(['12h', '24h']).optional(),
+      keyboardMode: z.enum(['auto', 'always', 'off']).optional(),
       temperatureUnit: z.enum(['f', 'c']).optional(),
       theme: z.enum(['light', 'dark', 'auto']).optional(),
       weather: z.object({ lat: z.number(), lon: z.number(), label: z.string() }).nullable().optional(),

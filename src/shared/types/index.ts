@@ -296,6 +296,7 @@ export interface AppSettings {
   weekStartsOn: 0 | 1
   defaultView: CalendarViewKind
   timeFormat: '12h' | '24h'
+  keyboardMode: 'auto' | 'always' | 'off'
   temperatureUnit: 'f' | 'c'
   /** 'auto' = dark from sunset to sunrise (sun times from the weather location) */
   theme: 'light' | 'dark' | 'auto'
@@ -315,6 +316,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weekStartsOn: 0,
   defaultView: 'home',
   timeFormat: '12h',
+  keyboardMode: 'auto',
   temperatureUnit: 'f',
   theme: 'auto',
   weather: null,

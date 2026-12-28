@@ -133,13 +133,33 @@ body::before {
 }
 
 /* on-screen keyboard theme */
+[data-dashboard]:has(.osl-osk-tray) {
+  --osk-height: min(280px, 42vh);
+  padding-bottom: var(--osk-height);
+}
+.osl-sheet {
+  bottom: var(--osk-height, 0px);
+  max-height: calc(94vh - var(--osk-height, 0px));
+}
+.osl-dialog {
+  padding-bottom: calc(1.5rem + var(--osk-height, 0px));
+}
+.osl-dialog > .animate-pop {
+  max-height: min(90vh, calc(100vh - 3rem - var(--osk-height, 0px)));
+}
+.osl-osk-tray {
+  height: var(--osk-height);
+}
+.osl-keyboard .hg-button[data-skbtn="{space}"] {
+  flex-grow: 3;
+}
 .osl-keyboard.simple-keyboard {
   background: transparent;
   padding: 0;
   font-family: var(--font-sans);
 }
 .osl-keyboard.simple-keyboard .hg-button {
-  height: 56px;
+  height: calc((var(--osk-height) - 40px) / 4);
   border-radius: 12px;
   border: none;
   background: var(--color-card);

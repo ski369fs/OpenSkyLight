@@ -90,7 +90,7 @@ function Dashboard() {
       {view !== 'chores' && view !== 'lists' && view !== 'home' && <Fab />}
       <EventEditor />
       <SettingsSheet />
-      <OskTray />
+      <OskTray mode={settings?.keyboardMode ?? 'auto'} />
       <Toasts />
       <UpdateBanner />
       <KioskOverlays />

@@ -31,9 +31,19 @@ check_boot() {
 			assert.equal(db.pragma("user_version", {simple:true}), 2)
 			assert.equal(db.pragma("quick_check", {simple:true}), "ok")
 			db.close()
-			fetch("http://127.0.0.1:6080/kiosk.html").then(async r => {
-				assert.ok(r.ok && (await r.text()).includes("kiosk.css"))
-			}).catch(() => process.exit(1))
+			async function checkPage(page, style, other) {
+				const base = "http://127.0.0.1:6080/"
+				const response = await fetch(base + page)
+				const html = await response.text()
+				assert.ok(response.ok && html.includes("noVNC_container"))
+				assert.ok(html.includes("app/styles/" + style) && !html.includes("app/styles/" + other))
+				const css = await fetch(base + "app/styles/" + style)
+				assert.ok(css.ok && (await css.text()).includes("cursor:"))
+			}
+			Promise.all([
+				checkPage("kiosk.html", "kiosk.css", "desktop.css"),
+				checkPage("vnc.html", "desktop.css", "kiosk.css")
+			]).catch(() => process.exit(1))
 		' 2>/dev/null; then return 0; fi
 		sleep 2
 	done

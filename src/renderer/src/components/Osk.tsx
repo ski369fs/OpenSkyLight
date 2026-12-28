@@ -1,150 +1,177 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { create } from 'zustand'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import Keyboard from 'react-simple-keyboard'
+import type { AppSettings } from '@shared/types'
 import 'react-simple-keyboard/build/css/index.css'
-
-interface OskTarget {
-  id: string
-  get: () => string
-  set: (value: string) => void
-}
-
-interface OskState {
-  target: OskTarget | null
-  /** bumped when the focused input's value changes from physical typing */
-  echo: number
-  open(target: OskTarget): void
-  close(): void
-  /** close only if `id` is still the active target (used by input blur) */
-  closeIf(id: string): void
-  bump(): void
-}
-
-export const useOsk = create<OskState>((set) => ({
-  target: null,
-  echo: 0,
-  open: (target) => set({ target }),
-  close: () => set({ target: null }),
-  closeIf: (id) => set((s) => (s.target?.id === id ? { target: null } : {})),
-  bump: () => set((s) => ({ echo: s.echo + 1 }))
-}))
 
 export function OskInput({
   value,
   onChange,
   placeholder,
   autoFocus,
+  inputMode,
   className = ''
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
   autoFocus?: boolean
+  inputMode?: 'numeric' | 'decimal'
   className?: string
 }) {
-  const id = useId()
-  const valRef = useRef(value)
-  const cbRef = useRef(onChange)
-  valRef.current = value
-  cbRef.current = onChange
-  const { open, bump, target } = useOsk()
-
   return (
     <input
       type="text"
+      dir="auto"
+      inputMode={inputMode}
       value={value}
       placeholder={placeholder}
       autoFocus={autoFocus}
-      onFocus={(e) => {
-        open({ id, get: () => valRef.current, set: (v) => cbRef.current(v) })
-        e.target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      }}
-      onBlur={() => {
-        // keyboard keys preventDefault on mousedown, so blur means a real tap elsewhere
-        window.setTimeout(() => useOsk.getState().closeIf(id), 150)
-      }}
-      onChange={(e) => {
-        onChange(e.target.value)
-        if (target?.id === id) bump()
-      }}
+      onChange={e => onChange(e.target.value)}
       className={`min-h-14 w-full rounded-2xl border-2 border-line bg-card px-4 text-xl font-semibold text-ink placeholder:text-ink-faint focus:border-ember focus:outline-none ${className}`}
     />
   )
 }
 
+type Field = HTMLInputElement | HTMLTextAreaElement
+
+function editable(el: Element | null): el is Field {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false
+  if (!el.closest('[data-dashboard]') || el.matches(':disabled') || el.readOnly || el.inputMode === 'none') return false
+  return el instanceof HTMLTextAreaElement || ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(el.type)
+}
+
+function numeric(field: Field) {
+  return field.type === 'number' || field.inputMode === 'numeric' || field.inputMode === 'decimal'
+}
+
 const LAYOUTS = {
   default: [
     'q w e r t y u i o p',
-    'a s d f g h j k l',
-    "{shift} z x c v b n m ' {bksp}",
-    '{numbers} {space} {done}'
+    "a s d f g h j k l '",
+    '{shift} z x c v b n m , . {bksp}',
+    '{numbers} {hebrew} {space} {enter} {done}'
   ],
   shift: [
     'Q W E R T Y U I O P',
-    'A S D F G H J K L',
-    '{shift} Z X C V B N M ! {bksp}',
-    '{numbers} {space} {done}'
+    'A S D F G H J K L "',
+    '{shift} Z X C V B N M ? ! {bksp}',
+    '{numbers} {hebrew} {space} {enter} {done}'
   ],
-  numbers: ['1 2 3 4 5 6 7 8 9 0', '- / : ; ( ) $ & @ "', '{shift} . , ? ! # % + {bksp}', '{abc} {space} {done}']
+  hebrew: [
+    "/ ' ק ר א ט ו ן ם פ",
+    'ש ד ג כ ע י ח ל ך ף ,',
+    'ז ס ב ה נ מ צ ת ץ . {bksp}',
+    '{numbers} {abc} {space} {enter} {done}'
+  ],
+  numbers: [
+    '1 2 3 4 5 6 7 8 9 0',
+    '- _ / : ; ( ) $ & @ "',
+    '. , ? ! # % + = * {bksp}',
+    '{abc} {hebrew} {space} {enter} {done}'
+  ],
+  keypad: ['1 2 3', '4 5 6', '7 8 9', '{bksp} 0 {done}'],
+  decimal: ['1 2 3', '4 5 6', '7 8 9', '{bksp} 0 . {done}']
 }
 
 const DISPLAY = {
-  '{bksp}': '⌫',
-  '{shift}': '⇧',
-  '{space}': ' ',
-  '{done}': 'Done',
-  '{numbers}': '123',
-  '{abc}': 'ABC'
+  '{bksp}': '⌫', '{shift}': '⇧', '{space}': 'Space', '{enter}': '↵',
+  '{done}': 'Done', '{numbers}': '123', '{abc}': 'ABC', '{hebrew}': 'עברית'
 }
 
-/** Bottom-anchored on-screen keyboard, shown whenever an OskInput has focus. */
-export function OskTray() {
-  const { target, close, echo } = useOsk()
-  const keyboardRef = useRef<{ setInput: (v: string) => void } | null>(null)
-  const [layout, setLayout] = useState<'default' | 'shift' | 'numbers'>('default')
+/** Mounted only in Dashboard. VNC touch and mouse clicks can look identical to Electron. */
+export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
+  const [target, setTarget] = useState<Field | null>(null)
+  const [layout, setLayout] = useState<keyof typeof LAYOUTS>('default')
 
   useEffect(() => {
-    if (target) keyboardRef.current?.setInput(target.get())
-    setLayout('default')
-  }, [target?.id, echo, target])
-
-  // Any tap that is neither on the keyboard nor on a text input dismisses the
-  // tray. Listen to `click` (not pointerdown): closing earlier would reflow the
-  // dialog mid-gesture and the tap would land on the moved layout.
-  useEffect(() => {
-    if (!target) return
-    const onClick = (e: MouseEvent): void => {
-      const el = e.target as HTMLElement | null
-      if (el?.closest('.osl-osk-tray') || el?.tagName === 'INPUT') return
-      close()
+    if (mode === 'off') {
+      setTarget(null)
+      return
     }
-    document.addEventListener('click', onClick, true)
-    return () => document.removeEventListener('click', onClick, true)
-  }, [target, close])
+    // Wait for click before resizing a sheet under a pointer. Keyboard focus
+    // and programmatic autofocus can open immediately in Always mode.
+    let pointing = false
+    const pointerDown = () => { pointing = true }
+    const pointerEnd = () => { pointing = false }
+    const focus = () => {
+      if (!pointing && mode === 'always') {
+        const field = document.activeElement
+        setTarget(editable(field) ? field : null)
+      }
+    }
+    const blur = () => {
+      if (!pointing) setTarget(null)
+    }
+    const click = (event: MouseEvent) => {
+      const el = event.target
+      if (!(el instanceof Element) || el.closest('.osl-osk-tray')) return
+      setTarget(editable(el) && el === document.activeElement ? el : null)
+    }
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || (mode === 'auto' && (event.key.length === 1 ||
+          ['Backspace', 'Delete', 'Enter', 'Tab'].includes(event.key)))) setTarget(null)
+    }
+    focus()
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('pointerup', pointerEnd, true)
+    document.addEventListener('pointercancel', pointerEnd, true)
+    document.addEventListener('focusin', focus)
+    document.addEventListener('focusout', blur)
+    document.addEventListener('click', click, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('pointerup', pointerEnd, true)
+      document.removeEventListener('pointercancel', pointerEnd, true)
+      document.removeEventListener('focusin', focus)
+      document.removeEventListener('focusout', blur)
+      document.removeEventListener('click', click, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [mode])
 
-  if (!target) return null
+  useLayoutEffect(() => {
+    if (!target) return
+    setLayout(numeric(target) ? target.inputMode === 'decimal' ? 'decimal' : 'keypad' : 'default')
+    const reveal = () => target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [target])
+
+  if (!target || mode === 'off') return null
+  function press(button: string) {
+    if (!target || target !== document.activeElement || !editable(target)) return setTarget(null)
+    if (button === '{done}' || (button === '{enter}' && !(target instanceof HTMLTextAreaElement))) {
+      setTarget(null)
+      return
+    }
+    if (button === '{shift}') return setLayout(layout === 'shift' ? 'default' : 'shift')
+    if (button === '{hebrew}') return setLayout('hebrew')
+    if (button === '{abc}') return setLayout('default')
+    if (button === '{numbers}') return setLayout('numbers')
+
+    // Use Chromium's editor so selections, undo, native number fields and
+    // React's input events all follow the same path as physical typing.
+    if (button === '{bksp}') document.execCommand('delete')
+    else {
+      document.execCommand('insertText', false, button === '{space}' ? ' ' : button === '{enter}' ? '\n' : button)
+      if (layout === 'shift') setLayout('default')
+    }
+  }
 
   return (
-    <div className="osl-osk-tray fixed inset-x-0 bottom-0 z-[60] border-t border-line bg-paper/95 px-3 pt-3 pb-4 shadow-float backdrop-blur-md">
-      <div className="mx-auto max-w-4xl">
+    <div dir="ltr" className="osl-osk-tray fixed inset-x-0 bottom-0 z-[60] border-t border-line bg-paper/95 px-3 py-3 shadow-float backdrop-blur-md">
+      <div className={numeric(target) ? 'mx-auto max-w-sm' : 'mx-auto max-w-4xl'}>
         <Keyboard
-          keyboardRef={(r) => (keyboardRef.current = r)}
           theme="hg-theme-default osl-keyboard"
           layout={LAYOUTS}
           layoutName={layout}
           display={DISPLAY}
           preventMouseDownDefault
           stopMouseDownPropagation
-          onChange={(input: string) => target.set(input)}
-          onKeyPress={(button: string) => {
-            if (button === '{shift}') setLayout((l) => (l === 'shift' ? 'default' : 'shift'))
-            else if (button === '{numbers}') setLayout('numbers')
-            else if (button === '{abc}') setLayout('default')
-            else if (button === '{done}') {
-              ;(document.activeElement as HTMLElement | null)?.blur()
-              close()
-            } else if (layout === 'shift') setLayout('default')
-          }}
+          disableCaretPositioning
+          onKeyPress={press}
         />
       </div>
     </div>

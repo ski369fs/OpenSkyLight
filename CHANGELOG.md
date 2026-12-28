@@ -1,5 +1,11 @@
 # Family changelog
 
+## family-v1.3.0 — Release candidate
+
+- Use a local desktop pointer on `vnc.html` while `kiosk.html` keeps the touchscreen cursor and toolbar hidden.
+- Edit dashboard text with English and Hebrew layouts, punctuation and a numeric keypad. Switch layouts without losing the selection. Use Settings → General → On-screen keyboard to choose Automatic, Always or Off.
+- No new ports, dependencies or schema changes. [Physical acceptance](DEPLOYMENT.md#keyboard-and-cursor-acceptance) remains pending.
+
 ## family-v1.2.0 — 2026-12-28
 
 Deployed on Synology from `b5a70ce4e8ac9d12646d31665681e2821969b962`. The owner confirmed six-digit pairing on a physical iPhone. See the [production record](DEPLOYMENT.md#production-record--family-v120).

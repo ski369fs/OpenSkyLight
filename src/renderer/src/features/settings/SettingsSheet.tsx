@@ -1006,6 +1006,7 @@ function CompanionSection() {
               <div className="w-28">
                 <OskInput
                   value={portDraft ?? String(companion.port)}
+                  inputMode="numeric"
                   onChange={(v) => setPortDraft(v.replace(/\D/g, '').slice(0, 5))}
                   placeholder="8420"
                 />
@@ -1233,6 +1234,22 @@ function GeneralTab() {
             { value: '1', label: 'Monday' }
           ]}
         />
+      </div>
+      <div>
+        <FieldLabel>On-screen keyboard</FieldLabel>
+        <SegmentedControl
+          value={settings.keyboardMode}
+          onChange={(keyboardMode) => mutation.mutate({ keyboardMode })}
+          options={[
+            { value: 'auto', label: 'Automatic' },
+            { value: 'always', label: 'Always' },
+            { value: 'off', label: 'Off' }
+          ]}
+        />
+        <p className="mt-2 text-sm font-semibold text-ink-faint">
+          Automatic opens on tap or click and hides when you type. Always opens on focus too.
+          Press Esc or tap Done to hide. Shared by all dashboard screens.
+        </p>
       </div>
       <div>
         <FieldLabel>Time format</FieldLabel>

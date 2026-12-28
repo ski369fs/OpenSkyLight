@@ -177,7 +177,19 @@ Let the companion move between home Wi-Fi and cellular data without asking users
 
 Test on a physical iPhone over home Wi-Fi and cellular data. Switch networks in both directions during reads and writes. Verify status changes, recovery after both hosts are offline, automatic return to local service, rejection of an unrelated instance and exactly one application of each pending change.
 
-## family-v1.3.0 — Weather enhancements
+## family-v1.3.0 — Keyboard and mouse improvements
+
+Branch `feature/keyboard-mouse-improvements`. Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard across dashboard fields. Use the focused native editor for caret, selection and physical typing. Keep dedicated PIN controls and native mobile keyboards separate.
+
+- Offer English QWERTY, Hebrew, punctuation and numeric layouts with large keys. Preserve caret position while switching languages, support mixed RTL/LTR text and multiline entry, and keep the active control visible in dialogs and sheets.
+- Use taps and clicks for automatic activation so translated VNC touch works without hardware detection. Keep Always and Off optional. Both browsers share the same Electron focus, text and tray. Allow manual dismissal without changing modes.
+- Keep x11vnc's shared framebuffer cursor-free. Show a local pointer on desktop `vnc.html` and hide the cursor and toolbar on the Raspberry Pi `kiosk.html` page. Preserve the native Windows cursor, fullscreen and automatic reconnection without commands or extra containers.
+
+### Physical acceptance pending
+
+Follow the [keyboard and cursor checklist](DEPLOYMENT.md#keyboard-and-cursor-acceptance). Compare the same fields in local Electron and on the Pi. If activation differs, compare pointer, touch, mouse, click, focus and blur events and tray stacking without capturing input values. Verify both clients simultaneously, including after reconnect, and test PIN and phone input.
+
+## family-v1.4.0 — Weather enhancements
 
 Proposed branch `feature/weather-enhancements`
 
@@ -186,24 +198,6 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 - Extract a compact view for the dashboard and Shabbat Mode that accepts weather data without initiating requests. Show current temperature, condition text and icon, today's high/low and tomorrow's forecast. Retain the five-day dialog.
 - Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
 - Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
-
-## family-v1.4.0 — Keyboard and Input Improvements
-
-Proposed branch `feature/onscreen-keyboard`
-
-Extend [Osk.tsx](src/renderer/src/components/Osk.tsx) and react-simple-keyboard. App.tsx mounts OskTray. OskInput opens it on focus without checking device type. English, shift and numbers already exist. The outside-click handler exempts inputs and the tray, which matters when adding textareas.
-
-### Desktop testing cursor
-
-Keep the cursor completely hidden on the Raspberry Pi kitchen touchscreen while desktop browsers accessing the same instance display a normal pointer. Preserve the visible Windows development cursor. Prefer client-specific behavior without separate containers or restarts. Investigate noVNC kiosk CSS in `docker/kiosk.css` and x11vnc cursor suppression flags in `docker/start.sh`. Test both clients simultaneously for duplicate pointers, fullscreen, hidden toolbar, automatic reconnection and touch behavior.
-
-### Diagnose before changing activation
-
-1. Compare the same OskInput and a plain field in local Electron and on the physical Pi through kiosk.html. Check which fields actually use OskInput.
-2. Compare touch, pointer, mouse, focus, blur and click events in the noVNC browser and Electron renderer. Record event types and selected elements without recording entered text. Determine whether touch arrives as mouse input and whether focus is missing, immediately lost or followed by dismissal. Translation alone should not block a focus handler.
-3. Check tray visibility, dialog stacking, scaling and scrolling. Enable the keyboard for eligible kitchen kiosk fields regardless of device detection. Make this preference configurable for other installations. Preserve dedicated PIN controls and native mobile keyboards.
-
-Accept when large English, Hebrew and numeric layouts open on eligible fields, switching preserves text and caret, mixed RTL/LTR editing works, and dialogs keep the active field visible. Verify physical typing, dismissal, PIN entry and phone input.
 
 ## family-v1.5.0 — Kitchen recipe mode
 

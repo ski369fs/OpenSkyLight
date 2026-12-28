@@ -11,3 +11,8 @@ body,
 body * {
 cursor: none !important;
 }
+
+/* Hide noVNC's touch fallback cursor without hiding the framebuffer. */
+body > canvas[style*="pointer-events: none"] {
+	visibility: hidden !important;
+}

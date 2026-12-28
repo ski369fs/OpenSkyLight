@@ -1,0 +1,10 @@
+/* x11vnc keeps the shared framebuffer cursor-free. Override noVNC's inline
+   cursor only on the desktop framebuffer, leaving its controls alone. */
+#noVNC_container canvas {
+	cursor: default !important;
+}
+
+/* noVNC can draw a separate cursor canvas on touch-capable browsers. */
+body > canvas[style*="pointer-events: none"] {
+	visibility: hidden !important;
+}
