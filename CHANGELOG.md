@@ -1,5 +1,10 @@
 # Family changelog
 
+## family-v1.4.0 — Release candidate
+
+- Tap the dashboard weather for local hourly conditions, seven daily ranges and sun times. Reuse recent readings across restarts and label offline fallback.
+- Open the Automatic keyboard on first dialog autofocus without an extra tap. Physical typing and manual dismissal still hide it.
+
 ## family-v1.3.0 — Deployed
 
 - Use a local desktop pointer on `vnc.html` while `kiosk.html` keeps the touchscreen cursor and toolbar hidden.

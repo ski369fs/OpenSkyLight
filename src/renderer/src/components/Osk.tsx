@@ -26,6 +26,7 @@ export function OskInput({
       value={value}
       placeholder={placeholder}
       autoFocus={autoFocus}
+      data-osk-autofocus={autoFocus || undefined}
       onChange={e => onChange(e.target.value)}
       className={`min-h-14 w-full rounded-2xl border-2 border-line bg-card px-4 text-xl font-semibold text-ink placeholder:text-ink-faint focus:border-ember focus:outline-none ${className}`}
     />
@@ -88,14 +89,18 @@ export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
       setTarget(null)
       return
     }
-    // Wait for click before resizing a sheet under a pointer. Keyboard focus
-    // and programmatic autofocus can open immediately in Always mode.
+    // Wait for click before resizing under a pointer. Only the first focus
+    // of a declared dialog autofocus field bypasses that click in Auto.
     let pointing = false
     const pointerDown = () => { pointing = true }
     const pointerEnd = () => { pointing = false }
+    const focused = new WeakSet<Element>()
     const focus = () => {
-      if (!pointing && mode === 'always') {
-        const field = document.activeElement
+      const field = document.activeElement
+      const initial = field?.matches('[data-osk-autofocus]') && !focused.has(field) &&
+        field.closest('.osl-dialog, .osl-sheet')
+      if (field) focused.add(field)
+      if (!pointing && (mode === 'always' || initial)) {
         setTarget(editable(field) ? field : null)
       }
     }

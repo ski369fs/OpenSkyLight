@@ -161,16 +161,7 @@ export type IpcContract = {
 
   'weather:get': {
     req: void
-    res: {
-      temperature: number
-      code: number
-      isDay: boolean
-      unit: 'f' | 'c'
-      label: string
-      daily: { date: string; code: number; high: number; low: number; precipProb: number | null }[]
-      fetchedAt: string
-      cached?: { timezone: string; validThrough: string; complete: boolean }
-    } | null
+    res: import('../weather').WeatherDto | null
   }
   'weather:searchCity': { req: { query: string }; res: { label: string; lat: number; lon: number }[] }
 

@@ -10,7 +10,7 @@ const forecast = z.object({
   label: z.string(), fetchedAt: z.iso.datetime(),
   daily: z.array(z.object({
     date: z.iso.date(), code: z.int(), high: z.number(), low: z.number(), precipProb: z.number().nullable()
-  })).min(1).max(5)
+  })).min(1).max(7)
 })
 const snapshot = z.object({
   entry: z.iso.date(), timezone: z.string(), lat: z.number(), lon: z.number(),

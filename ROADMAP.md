@@ -191,11 +191,11 @@ Automatic mode needs a second tap on dialog autofocus. Correct this in family-v1
 
 ## family-v1.4.0 — Weather enhancements
 
-Proposed branch `feature/weather-enhancements`
+Candidate branch `feature/weather-improvements`. Includes the v1.3.0 dialog autofocus correction.
 
 Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, settings and existing icons. Keep Open-Meteo as the sole provider. No new dependency is needed. Verify Modi'in–Maccabim–Re'ut coordinates and Celsius in settings, including effects on sun-based themes.
 
-- Extract a compact view for the dashboard and Shabbat Mode that accepts weather data without initiating requests. Show current temperature, condition text and icon, today's high/low and tomorrow's forecast. Retain the five-day dialog.
+- Show conditions, feels-like, highs, lows and precipitation where space permits. Tap for a 24-hour strip, seven-day range chart, humidity, wind and solar times. Preserve the existing Shabbat display and its independent live preference.
 - Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
 - Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
 

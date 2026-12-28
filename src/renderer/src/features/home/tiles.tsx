@@ -134,6 +134,7 @@ export function WeatherTile({ tile, compact }: TileProps) {
   if (weather === null) return <Placeholder>Forecast unavailable</Placeholder>
   if (!weather) return <Placeholder>Loading forecast…</Placeholder>
   const Icon = weatherIcon(weather.code, weather.isDay)
+  const today = DateTime.now().setZone(weather.timezone).toISODate()!
   const showForecast = tile.w >= 3 && !compact
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -144,12 +145,12 @@ export function WeatherTile({ tile, compact }: TileProps) {
       </div>
       {showForecast && (
         <div className="flex shrink-0 justify-around pb-1">
-          {weather.daily.slice(0, 4).map((d, i) => {
+          {weather.daily.filter(d => d.date >= today).slice(0, 4).map(d => {
             const DayIcon = weatherIcon(d.code, true)
             return (
               <span key={d.date} className="flex flex-col items-center gap-0.5">
                 <span className="text-[10px] font-extrabold text-ink-faint uppercase">
-                  {i === 0 ? (weather.cached ? 'Today' : 'Now') : DateTime.fromISO(d.date).toFormat('ccc')}
+                  {d.date === today ? 'Today' : DateTime.fromISO(d.date, { zone: weather.timezone }).toFormat('ccc')}
                 </span>
                 <DayIcon size={16} className="text-ember-deep" />
                 <span className="text-xs font-bold">{d.high}°</span>
