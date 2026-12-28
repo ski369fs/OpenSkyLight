@@ -1016,14 +1016,14 @@ function CompanionSection() {
                 </BigButton>
               )}
               <span className="flex-1 text-right text-sm font-semibold text-ink-faint">
-                {status?.running
+                {status?.running && !status.lastError
                   ? `Serving${status.urls[0] ? ` at ${status.urls[0]}` : ''}`
                   : (status?.lastError ?? 'Starting…')}
               </span>
             </div>
 
             <div className="flex gap-3">
-              <BigButton onClick={() => void pair()} disabled={!status?.running}>
+              <BigButton onClick={() => void pair()} disabled={!status?.running || !!status.lastError}>
                 Pair a phone
               </BigButton>
               {(status?.pairedCount ?? 0) > 0 && (

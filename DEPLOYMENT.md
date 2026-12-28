@@ -380,11 +380,26 @@ Family tags use `family-vX.Y.Z`. The existing release workflow matches `v*`. Do 
 
 Use the approved Git tag `family-vX.Y.Z` as the family release identifier. Carry that exact value into the application's displayed family version and the Docker image tag for the same revision. Keep upstream package versions and updater conventions independent. Supply the family label through separate build metadata and retain upstream display behavior for builds without that label. Before promotion verify the displayed version, Git tag target and tagged image revision agree. Record the image digest privately.
 
+## Companion pairing behind a reverse proxy
+
+Set the optional `COMPANION_PUBLIC_URL` in the application environment and restart the process after changes. Example Portainer service configuration
+
+```yaml
+environment:
+  COMPANION_PUBLIC_URL: "https://companion.example.com"
+```
+
+An explicit external port is also supported, for example `https://companion.example.com:8443/`. Settings shows this base with one trailing slash. The QR code and printed pairing link add the same private token fragment. Never share or log a pairing link. The internal listening address and configured companion port stay unchanged.
+
+- Use a trusted HTTPS origin for remote access. HTTP is supported for trusted local networks. The public URL overrides `COMPANION_HOST`. Unset or empty restores the existing host override or LAN discovery and bound port. Invalid values, credentials, queries and fragments block new pairing until corrected. Existing tokens remain valid.
+- Route the companion shell, root assets, manifest and `/api/` to the same trusted companion server. Prefer a dedicated hostname. A path prefix in a link does not relocate root-relative assets or RPC. The companion has no WebSocket transport. Keep noVNC and camera relays private.
+- This setting advertises a URL only. It does not configure DNS, TLS, proxy routing or failover. Verify the destination before pairing. Browser storage is origin-specific, so phones switching origins may need to pair again.
+
 ## Mandatory isolation check before every deployment
 
 1. Compare the live production and test definitions and the intended change. Verify distinct containers, published ports, image tags and isolated build inputs. Check the target stack and resolved mount sources, including aliases and nested paths.
 2. Confirm test cannot access production storage. Never share a writable database. Prefer synthetic data. Sanitize any offline copy before first startup, remove live credentials and pairing tokens, and disable live synchronization.
-3. Verify the companion host and external port. The server constructs pairing URLs from COMPANION_HOST and its bound port. A remapped test port can produce a production URL. Check the intended mapping before deployment and actual QR destination before pairing.
+3. Verify the companion public URL or legacy host and bound port. Never advertise production from test. Check the intended mapping and actual QR destination before pairing.
 4. Stop if isolation is uncertain. Resolve discrepancies and obtain explicit approval for the target deployment.
 
 ## Test and release sequence

@@ -6,6 +6,21 @@ import { COMPANION_CHANNELS } from '@shared/ipc/companionChannels'
 import type { SettingsService } from '../services/settingsService'
 import type { CompanionTokens } from './companionTokens'
 import { pickLanAddresses } from './lanAddress'
+import { invalid } from '../services/errors'
+
+const publicUrlError = 'Invalid COMPANION_PUBLIC_URL. Use HTTP or HTTPS without credentials, query or fragment.'
+
+// Undefined preserves LAN discovery. Null blocks pairing rather than advertising a different destination.
+function publicBase(value: string | undefined): string | null | undefined {
+  if (!value) return undefined
+  // Check raw input too. URL parsing tolerates missing slashes and empty userinfo or delimiters.
+  const authority = /^https?:\/\/([^/]+)/i.exec(value)?.[1]
+  if (!authority || authority.includes('@') || authority.endsWith(':') ||
+      /[\s\\?#\x00-\x1f\x7f]|%(?![\da-f]{2})/i.test(value)) return null
+  const url = URL.parse(value)
+  if (!url || url.port === '0') return null
+  return url.href.replace(/\/+$/, '') + '/'
+}
 
 const MAX_BODY_BYTES = 64 * 1024
 const AUTH_FAIL_LIMIT = 30 // failures per IP per minute → 429
@@ -39,6 +54,7 @@ export interface CompanionServerDeps {
  * Auth is a bearer token minted from the (PIN-gated) kiosk settings QR.
  */
 export function createCompanionServer(deps: CompanionServerDeps) {
+  const publicUrl = publicBase(process.env.COMPANION_PUBLIC_URL)
   let server: Server | null = null
   let boundPort: number | null = null
   let lastError: string | null = null
@@ -251,14 +267,17 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     return {
       running,
       port,
-      urls: running ? pickLanAddresses().map((ip) => `http://${ip}:${boundPort}/`) : [],
+      urls: !running || publicUrl === null ? [] : publicUrl ? [publicUrl]
+        : pickLanAddresses().map((ip) => `http://${ip}:${boundPort}/`),
       pairedCount: deps.tokens.count(),
-      lastError
+      lastError: lastError ?? (publicUrl === null ? publicUrlError : null)
     }
   }
 
   /** Mint a pairing URL — token rides in the fragment so it never reaches server logs. */
   function issueToken(): { url: string } {
+    if (publicUrl === null) throw invalid(publicUrlError)
+    if (publicUrl) return { url: publicUrl + '#t=' + deps.tokens.issue() }
     const { port } = deps.settings.getAll().companion
     const token = deps.tokens.issue()
     const [best] = pickLanAddresses()

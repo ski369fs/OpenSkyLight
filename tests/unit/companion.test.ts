@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -109,6 +109,57 @@ describe('pickLanAddresses', () => {
 })
 
 describe('companionServer', () => {
+  beforeEach(() => {
+    vi.stubEnv('COMPANION_HOST', undefined)
+    vi.stubEnv('COMPANION_PUBLIC_URL', undefined)
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  function pairingServer() {
+    const settings = settingsStub({ enabled: true, port: 8420 })
+    const tokens = createCompanionTokens(settings)
+    const instance = createCompanionServer({
+      settings, tokens, dispatch: async () => ({ ok: true, data: null }), version: 'test', staticRoot: ''
+    })
+    return { instance, tokens }
+  }
+
+  it('uses the preferred LAN address or localhost and preserves the legacy host override', () => {
+    const address = pickLanAddresses()[0] ?? 'localhost'
+    expect(pairingServer().instance.issueToken().url).toMatch('http://' + address + ':8420/#t=')
+    vi.stubEnv('COMPANION_HOST', 'lan.example')
+    expect(pairingServer().instance.issueToken().url).toMatch('http://lan.example:8420/#t=')
+  })
+
+  it.each([
+    ['https://phone.example', 'https://phone.example/'],
+    ['https://phone.example:8443///', 'https://phone.example:8443/'],
+    ['http://phone.example:8080/app///', 'http://phone.example:8080/app/']
+  ])('pairs using %s and keeps token verification and revocation', (input, base) => {
+    vi.stubEnv('COMPANION_HOST', 'lan.example')
+    vi.stubEnv('COMPANION_PUBLIC_URL', input)
+    const { instance, tokens } = pairingServer()
+    const { url } = instance.issueToken()
+    const token = url.split('#t=')[1]
+    expect(url).toBe(base + '#t=' + token)
+    expect(tokens.verify(token)).toBe(true)
+    instance.unpairAll()
+    expect(tokens.verify(token)).toBe(false)
+  })
+
+  it.each([
+    'phone.example', 'ftp://phone.example', 'https:///missing', 'http://', 'https://bad host',
+    'https://phone.example:99999', 'https://name:secret@phone.example', 'http://@phone.example',
+    'https://phone.example/?q=1', 'https://phone.example?', 'https://phone.example/#t=x',
+    'https://phone.example#', 'https://phone.example\\path', 'https://phone.example/%zz'
+  ])('rejects invalid public URL %s before issuing a token', value => {
+    vi.stubEnv('COMPANION_PUBLIC_URL', value)
+    const { instance, tokens } = pairingServer()
+    expect(instance.issueToken).toThrow('Invalid COMPANION_PUBLIC_URL')
+    expect(instance.getStatus().lastError).toContain('Invalid COMPANION_PUBLIC_URL')
+    expect(tokens.count()).toBe(0)
+  })
+
   let server: CompanionServer | null = null
   let staticRoot: string | null = null
   afterEach(() => {

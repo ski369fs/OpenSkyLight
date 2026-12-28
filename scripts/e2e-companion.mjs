@@ -6,16 +6,18 @@ import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import QRCode from 'qrcode'
 
 const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 const userData = mkdtempSync(join(tmpdir(), 'osl-companion-'))
 const PORT = 8423 // uncommon port so a dev kiosk on 8420 doesn't collide
+const publicOrigin = 'https://phone.example'
 
 const app = await electron.launch({
   executablePath: electronPath,
   args: ['out/main/index.js', '--windowed'],
-  env: { ...process.env, OSL_USER_DATA: userData }
+  env: { ...process.env, OSL_USER_DATA: userData, COMPANION_PUBLIC_URL: publicOrigin + '///' }
 })
 
 try {
@@ -34,6 +36,7 @@ try {
   }, PORT)
   if (!status.running) throw new Error(`server not running: ${JSON.stringify(status)}`)
   if (status.pairedCount !== 1) throw new Error(`expected 1 paired device, got ${status.pairedCount}`)
+  if (status.urls.length !== 1 || status.urls[0] !== publicOrigin + '/') throw new Error('Wrong advertised URL')
 
   const base = `http://127.0.0.1:${PORT}`
   const rpc = (channel, payload, bearer = token) =>
@@ -73,6 +76,29 @@ try {
   await page.getByRole('button', { name: 'Lists', exact: true }).click()
   await page.waitForSelector('text=Phone groceries', { timeout: 5000 })
   await page.waitForSelector('text=Oat milk', { timeout: 5000 })
+
+  // Compare every QR module against the printed link without logging the token.
+  await page.getByLabel('Settings').click()
+  await page.getByRole('button', { name: 'General' }).click()
+  await page.getByText('Serving at ' + publicOrigin + '/', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Pair a phone' }).click()
+  const qr = page.getByAltText('Pairing QR code')
+  const link = await qr.locator('..').locator('p').first().innerText()
+  if (!link.startsWith(publicOrigin + '/#t=') || (await rpc('lists:getAll', undefined, link.split('#t=')[1])).status !== 200)
+    throw new Error('Invalid public pairing link')
+  const { size, data } = QRCode.create(link).modules
+  const matches = await qr.evaluate(async (image, { size, bits }) => {
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = image.naturalWidth
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const center = n => Math.floor((n + 1.5) * canvas.width / (size + 2)) // one-module margin
+    return bits.every((bit, i) =>
+      (pixels[4 * (center(Math.floor(i / size)) * canvas.width + center(i % size))] < 128) === !!bit)
+  }, { size, bits: Array.from(data) })
+  if (!matches) throw new Error('Pairing QR differs from the displayed URL')
 
   // unpair-all kills the token
   await page.evaluate(() => window.osl.invoke('companion:unpairAll', undefined))
