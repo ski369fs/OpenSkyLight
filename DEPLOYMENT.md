@@ -395,6 +395,17 @@ An explicit external port is also supported, for example `https://companion.exam
 - Route the companion shell, root assets, manifest and `/api/` to the same trusted companion server. Prefer a dedicated hostname. A path prefix in a link does not relocate root-relative assets or RPC. The companion has no WebSocket transport. Keep noVNC and camera relays private.
 - This setting advertises a URL only. It does not configure DNS, TLS, proxy routing or failover. Verify the destination before pairing. Browser storage is origin-specific, so phones switching origins may need to pair again.
 
+### Installed companion pairing
+
+1. Open the trusted companion URL and install it on the Home Screen. Safari and the installed app can have separate storage. Pair in the app you intend to use.
+2. On the dashboard select Settings → General → Companion app → Pair a phone. In the installed app enter or paste the six digits, including any leading zeros. Alternatively scan the QR in a browser or paste the full link into the companion.
+3. One invitation works once for five minutes. A new invitation, service shutdown, restart or Unpair all invalidates pending proofs. Closing the dialog alone does not cancel them. Generate a fresh invitation for each additional app or device. Refresh older clients before pairing. Existing device credentials continue to work.
+4. Verify paired access after closing and reopening the app. If a response was lost, request a fresh invitation. Five wrong attempts block that invitation. Ten failures across the instance in a rolling ten-minute window block new exchanges until attempts age out. Regeneration, revocation and restart do not clear this budget.
+
+The same-origin companion endpoint `POST /api/pair` exchanges a one-time proof for a separate bearer credential. Protect it like the existing API. Keep TLS and access controls in place. Never cache responses or log bodies, credentials, codes, QR images or full links. Only device credential hashes and failure timestamps persist on the server. Pairing is paused during observance and safety holds. There is no schema update or new port.
+
+For promotion, record the verified image ID and revision, retain the previous image and stack privately, stop writers and verify a complete configuration backup. Promote that exact local image without rebuilding or pulling. Keep existing networking and the public URL. Check the dashboard and previously paired devices before pairing the Home Screen app. Rollback to a compatible schema-2 image preserves the existing credential store. Never restore an older backup without reviewing newer writes and revoked credentials.
+
 ## Mandatory isolation check before every deployment
 
 1. Compare the live production and test definitions and the intended change. Verify distinct containers, published ports, image tags and isolated build inputs. Check the target stack and resolved mount sources, including aliases and nested paths.

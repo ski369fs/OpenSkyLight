@@ -16,7 +16,7 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'agenda', label: 'Agenda', icon: '▤' }
 ]
 
-export default function App() {
+export default function App({ pairingError }: { pairingError: string }) {
   const [paired, setPaired] = useState(() => getToken() !== null)
   const [tab, setTab] = useState<TabId>('lists')
 
@@ -25,7 +25,7 @@ export default function App() {
     setUnauthorizedHandler(() => setPaired(false))
   }, [])
 
-  if (!paired) return <PairScreen onRetry={() => setPaired(getToken() !== null)} />
+  if (!paired) return <PairScreen initialError={pairingError} onPaired={() => setPaired(true)} />
 
   return (
     <div className="flex h-full flex-col">

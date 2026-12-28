@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RewardDto } from '@shared/types'
 import { PERSON_COLORS } from '@shared/types'
 import { describeRecurrence } from '@shared/recurrence/build'
@@ -963,15 +963,20 @@ function CompanionSection() {
   const { data: status } = useCompanionStatus()
   const companionMutations = useCompanionMutations()
   const { data: appInfo } = useAppInfo()
-  const [qr, setQr] = useState<{ url: string; dataUrl: string } | null>(null)
+  const [qr, setQr] = useState<{ url: string; dataUrl: string; code: string; expiresAt: number } | null>(null)
+  useEffect(() => {
+    if (!qr) return
+    const timeout = window.setTimeout(() => setQr(null), Math.max(0, qr.expiresAt - Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [qr])
   const [portDraft, setPortDraft] = useState<string | null>(null)
   if (!settings) return null
   const companion = settings.companion
 
   const pair = async (): Promise<void> => {
-    const { url } = await companionMutations.issueToken.mutateAsync(undefined)
+    const { url, code, expiresAt } = await companionMutations.issueToken.mutateAsync(undefined)
     const dataUrl = await QRCode.toDataURL(url, { width: 480, margin: 1 })
-    setQr({ url, dataUrl })
+    setQr({ url, dataUrl, code, expiresAt })
   }
 
   const draftPort = portDraft === null ? companion.port : Number(portDraft)
@@ -1050,11 +1055,18 @@ function CompanionSection() {
         )}
       </div>
 
-      <Dialog open={qr !== null} onClose={() => setQr(null)} title="Scan with the phone's camera">
+      <Dialog open={qr !== null} onClose={() => setQr(null)} title="Pair a phone">
         {qr && (
           <div className="flex flex-col items-center gap-3">
             <img src={qr.dataUrl} alt="Pairing QR code" className="h-64 w-64 rounded-xl bg-white p-2" />
-            <p className="max-w-sm text-center text-sm font-semibold break-all text-ink-faint">{qr.url}</p>
+            <strong aria-label="Pairing code" className="font-display text-5xl tracking-widest tabular-nums">{qr.code}</strong>
+            <p className="text-sm font-bold text-ink-soft">
+              Valid for 5 minutes · Expires at {new Date(qr.expiresAt).toLocaleTimeString()}
+            </p>
+            <p className="max-w-sm text-center text-base font-semibold text-ink-soft">
+              Open the installed Home Screen app and enter this code. For a browser, scan the QR code or paste the link.
+            </p>
+            <p aria-label="Pairing link" className="max-w-sm text-center text-sm font-semibold break-all text-ink-faint">{qr.url}</p>
             {(status?.urls.length ?? 0) > 1 && (
               <p className="max-w-sm text-center text-xs font-semibold text-ink-faint">
                 Wrong network? This computer is also reachable at{' '}
@@ -1062,8 +1074,7 @@ function CompanionSection() {
               </p>
             )}
             <p className="max-w-sm text-center text-sm font-semibold text-ink-soft">
-              Then use the phone browser's “Add to Home Screen” to keep it like an app. Each scan pairs one
-              device — close this and pair again for the next phone.
+              One use only. For another app or device, close this dialog and tap Pair a phone again.
             </p>
             <BigButton onClick={() => setQr(null)}>Done</BigButton>
           </div>

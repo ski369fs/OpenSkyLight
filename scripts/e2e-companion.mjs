@@ -25,20 +25,26 @@ try {
   await page.waitForSelector('[data-tile-type="todayEvents"]', { timeout: 15000 })
 
   // enable the companion server and pair (no PIN on fresh data — gates open)
-  const { token, status } = await page.evaluate(async (port) => {
+  const { proof, status } = await page.evaluate(async (port) => {
     const set = await window.osl.invoke('settings:set', { patch: { companion: { enabled: true, port } } })
     if (!set.ok) throw new Error(`settings:set failed: ${set.error?.message}`)
     await new Promise((r) => setTimeout(r, 500)) // listen() is async
     const issued = await window.osl.invoke('companion:issueToken', undefined)
     if (!issued.ok) throw new Error(`issueToken failed: ${issued.error?.message}`)
     const status = await window.osl.invoke('companion:getStatus', undefined)
-    return { token: issued.data.url.split('#t=')[1], status: status.data }
+    return { proof: issued.data.url.split('#t=')[1], status: status.data }
   }, PORT)
   if (!status.running) throw new Error(`server not running: ${JSON.stringify(status)}`)
-  if (status.pairedCount !== 1) throw new Error(`expected 1 paired device, got ${status.pairedCount}`)
+  if (status.pairedCount !== 0) throw new Error('Pending invitation counted as a paired device')
   if (status.urls.length !== 1 || status.urls[0] !== publicOrigin + '/') throw new Error('Wrong advertised URL')
 
   const base = `http://127.0.0.1:${PORT}`
+  const exchange = value => fetch(base + '/api/pair', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value)
+  })
+  const exchanged = await exchange(proof)
+  if (!exchanged.ok) throw new Error('QR exchange failed')
+  const { token } = await exchanged.json()
   const rpc = (channel, payload, bearer = token) =>
     fetch(`${base}/api/rpc/${channel}`, {
       method: 'POST',
@@ -85,8 +91,11 @@ try {
   await page.getByText("If phones can't connect, check your configured companion URL, DNS, and reverse proxy settings.", { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Pair a phone' }).click()
   const qr = page.getByAltText('Pairing QR code')
-  const link = await qr.locator('..').locator('p').first().innerText()
-  if (!link.startsWith(publicOrigin + '/#t=') || (await rpc('lists:getAll', undefined, link.split('#t=')[1])).status !== 200)
+  const link = await page.getByLabel('Pairing link').innerText()
+  const code = await page.getByLabel('Pairing code').innerText()
+  await page.getByText(/Valid for 5 minutes/).waitFor()
+  if (!/^\d{6}$/.test(code) || !link.startsWith(publicOrigin + '/#t=') ||
+      (await rpc('lists:getAll', undefined, link.split('#t=')[1])).status !== 401)
     throw new Error('Invalid public pairing link')
   const { size, data } = QRCode.create(link).modules
   const matches = await qr.evaluate(async (image, { size, bits }) => {
@@ -101,6 +110,40 @@ try {
       (pixels[4 * (center(Math.floor(i / size)) * canvas.width + center(i % size))] < 128) === !!bit)
   }, { size, bits: Array.from(data) })
   if (!matches) throw new Error('Pairing QR differs from the displayed URL')
+
+  // Separate storage partitions model Safari and an installed app without sharing credentials.
+  async function openPhone(partition, fragment = '') {
+    const opened = app.waitForEvent('window', { timeout: 10000 })
+    await app.evaluate(({ BrowserWindow }, { partition, url }) => {
+      const win = new BrowserWindow({ width: 390, height: 760, webPreferences: { partition } })
+      void win.loadURL(url)
+    }, { partition, url: base + '/' + fragment })
+    const phone = await opened
+    phone.setDefaultTimeout(8000)
+    return phone
+  }
+  const phone = await openPhone('installed')
+  const input = phone.getByLabel('Six-digit code')
+  await input.fill('000007')
+  if (await input.inputValue() !== '000007') throw new Error('Leading zeros lost')
+  await input.fill(code)
+  await phone.getByRole('button', { name: 'Pair this device' }).click()
+  await phone.getByText('Phone groceries').waitFor()
+  await phone.reload()
+  await phone.getByText('Phone groceries').waitFor()
+  if ((await exchange(link.split('#t=')[1])).ok) throw new Error('QR reused after code')
+
+  const invite = () => page.evaluate(async () => (await window.osl.invoke('companion:issueToken')).data)
+  const next = await invite()
+  const safari = await openPhone('browser', new URL(next.url).hash)
+  await safari.getByText('Phone groceries').waitFor()
+  if (new URL(safari.url()).hash || (await exchange(next.code)).ok) throw new Error('QR fragment or code survived')
+  const paste = await openPhone('paste')
+  await paste.getByText('Paste a pairing link instead').click()
+  await paste.getByLabel('Full pairing link').fill((await invite()).url)
+  await paste.getByRole('button', { name: 'Pair this device' }).click()
+  await paste.getByText('Phone groceries').waitFor()
+  console.log('PASS independent companion storage, numeric pairing, reload, QR, link and cross-method replay checks')
 
   // unpair-all kills the token
   await page.evaluate(() => window.osl.invoke('companion:unpairAll', undefined))

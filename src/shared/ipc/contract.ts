@@ -185,8 +185,8 @@ export type IpcContract = {
     req: void
     res: { running: boolean; port: number; publicUrlConfigured: boolean; urls: string[]; pairedCount: number; lastError: string | null }
   }
-  /** Mints a fresh pairing token (parent-gated); the token only ever lives in the URL fragment. */
-  'companion:issueToken': { req: void; res: { url: string } }
+  /** Parent-gated, single-use invitation, with expiration in epoch milliseconds. */
+  'companion:issueToken': { req: void; res: { url: string; code: string; expiresAt: number } }
   'companion:unpairAll': { req: void; res: void }
 
   'auth:getStatus': { req: void; res: { pinSet: boolean; unlocked: boolean } }

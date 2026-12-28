@@ -150,6 +150,7 @@ if (!gotLock) {
     const companion = createCompanionServer({
       settings,
       tokens: createCompanionTokens(settings),
+      paused,
       dispatch: (channel, payload) => dispatch(services, channelTable, channel, payload, { gate: 'none' }),
       version: familyVersion,
       staticRoot: join(__dirname, '../companion')

@@ -38,12 +38,17 @@ try {
   await page.screenshot({ path: 'shots/packaged.png' })
 
   // companion: the static shell must serve from INSIDE app.asar
-  const token = await page.evaluate(async () => {
+  const proof = await page.evaluate(async () => {
     await window.osl.invoke('settings:set', { patch: { companion: { enabled: true, port: 8425 } } })
     await new Promise((r) => setTimeout(r, 500))
     const issued = await window.osl.invoke('companion:issueToken', undefined)
     return issued.data.url.split('#t=')[1]
   })
+  const exchanged = await fetch('http://127.0.0.1:8425/api/pair', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(proof)
+  })
+  if (!exchanged.ok) throw new Error('Packaged companion invitation failed')
+  const { token } = await exchanged.json()
   const health = await fetch('http://127.0.0.1:8425/api/health')
   if ((await health.json()).version !== familyVersion) throw new Error('Unexpected companion family version')
   const shell = await fetch('http://127.0.0.1:8425/')

@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type os from 'node:os'
-import { createCompanionTokens } from '../../src/main/companion/companionTokens'
+import { createCompanionTokens, pairingCode } from '../../src/main/companion/companionTokens'
 import { pickLanAddresses } from '../../src/main/companion/lanAddress'
 import { createCompanionServer, type CompanionServer } from '../../src/main/companion/companionServer'
 import type { SettingsService } from '../../src/main/services/settingsService'
@@ -22,6 +22,75 @@ function settingsStub(companion = { enabled: true, port: 0 }): SettingsService {
 }
 
 describe('companionTokens', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('keeps six digits including leading zeros and never accepts a number as a proof', () => {
+    expect(pairingCode(7)).toBe('000007')
+    const tokens = createCompanionTokens(settingsStub())
+    const { code, secret } = tokens.invite()
+    expect(/^\d{6}$/.test(code)).toBe(true)
+    expect(tokens.verify(secret)).toBe(false)
+    expect(tokens.redeem(Number(code)).status).toBe(400)
+    expect(tokens.redeem('bad').status).toBe(400)
+    expect(tokens.redeem(code).status).toBe(200)
+    expect(tokens.redeem(secret).status).toBe(400)
+    expect(tokens.redeem(code).status).toBe(400)
+  })
+
+  it('expires both proofs at exactly five minutes and cancels pending invitations on revocation', () => {
+    vi.useFakeTimers()
+    const tokens = createCompanionTokens(settingsStub())
+    const first = tokens.invite()
+    expect(first.expiresAt - Date.now()).toBe(300_000)
+    vi.advanceTimersByTime(300_000)
+    expect(tokens.redeem(first.code).status).toBe(400)
+    expect(tokens.redeem(first.secret).status).toBe(400)
+    const second = tokens.invite()
+    tokens.revokeAll()
+    expect(tokens.redeem(second.secret).status).toBe(400)
+    expect(tokens.count()).toBe(0)
+  })
+
+  it('regenerates both proofs without revoking existing credentials and persists only successful devices', () => {
+    const settings = settingsStub()
+    const tokens = createCompanionTokens(settings)
+    const existing = tokens.issue()
+    const old = tokens.invite()
+    const next = tokens.invite()
+    expect(tokens.redeem(old.code).status).toBe(400)
+    expect(tokens.redeem(old.secret).status).toBe(400)
+    expect(tokens.count()).toBe(1)
+    const result = tokens.redeem(next.secret)
+    if (result.status !== 200) throw new Error('QR redemption failed')
+    expect(tokens.redeem(next.code).status).toBe(400)
+    expect(tokens.redeem(next.secret).status).toBe(400)
+    const pending = tokens.invite()
+    const restarted = createCompanionTokens(settings)
+    expect(restarted.redeem(pending.code).status).toBe(400)
+    expect(restarted.verify(existing)).toBe(true)
+    expect(restarted.verify(result.token)).toBe(true)
+    expect(restarted.verify(next.secret)).toBe(false)
+    expect(settings.getRaw('companion.tokens.v1')?.includes(result.token)).toBe(false)
+  })
+
+  it('limits both proofs and preserves global throttling across regeneration, revocation and restart', () => {
+    vi.useFakeTimers()
+    const settings = settingsStub()
+    const tokens = createCompanionTokens(settings)
+    for (let i = 0; i < 2; i++) {
+      const { code, secret } = tokens.invite()
+      const wrong = code === '000000' ? '000001' : '000000'
+      for (let n = 0; n < 5; n++) expect(tokens.redeem(wrong).status).toBe(n === 4 ? 429 : 400)
+      expect(tokens.redeem(code).status).toBe(429)
+      expect(tokens.redeem(secret).status).toBe(429)
+    }
+    tokens.revokeAll()
+    const restarted = createCompanionTokens(settings)
+    expect(restarted.redeem(restarted.invite().code).status).toBe(429)
+    vi.advanceTimersByTime(600_000)
+    expect(restarted.redeem(restarted.invite().code).status).toBe(200)
+  })
+
   it('issues distinct tokens that all verify; unknown tokens fail', () => {
     const tokens = createCompanionTokens(settingsStub())
     const a = tokens.issue()
@@ -145,9 +214,10 @@ describe('companionServer', () => {
     const { url } = instance.issueToken()
     const token = url.split('#t=')[1]
     expect(url).toBe(base + '#t=' + token)
-    expect(tokens.verify(token)).toBe(true)
-    instance.unpairAll()
     expect(tokens.verify(token)).toBe(false)
+    expect(tokens.redeem(token).status).toBe(200)
+    instance.unpairAll()
+    expect(tokens.count()).toBe(0)
   })
 
   it.each([
@@ -173,7 +243,7 @@ describe('companionServer', () => {
   })
 
   /** Boot a real server on an OS-assigned port with a stub dispatcher. */
-  async function boot(dispatchImpl?: (channel: IpcChannel, payload: unknown) => Promise<IpcResult<unknown>>) {
+  async function boot(dispatchImpl?: (channel: IpcChannel, payload: unknown) => Promise<IpcResult<unknown>>, paused?: () => boolean) {
     staticRoot = mkdtempSync(join(tmpdir(), 'osl-companion-'))
     writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>companion</title>')
     mkdirSync(join(staticRoot, 'assets'))
@@ -183,6 +253,7 @@ describe('companionServer', () => {
     server = createCompanionServer({
       settings,
       tokens,
+      paused,
       dispatch: dispatchImpl ?? (async () => ({ ok: true, data: 'dispatched' })),
       version: '0.0.0-test',
       staticRoot
@@ -190,13 +261,50 @@ describe('companionServer', () => {
     server.applySettings()
     // wait for listen
     for (let i = 0; i < 100 && !server.getStatus().running; i++) await new Promise((r) => setTimeout(r, 10))
-    const token = server.issueToken().url.split('#t=')[1]
+    const invitation = server.issueToken()
+    const redeemed = tokens.redeem(invitation.code)
+    if (redeemed.status !== 200) throw new Error('Could not pair test device')
+    const token = redeemed.token
     const status = server.getStatus()
     // port 0 was requested; recover the bound port from the issued URL
-    const port = Number(new URL(server.issueToken().url).port)
+    const port = Number(new URL(invitation.url).port)
     expect(status.running).toBe(true)
     return { base: `http://127.0.0.1:${port}`, token }
   }
+
+  it('rejects non-JSON, oversized and paused pairing requests without consuming an invitation', async () => {
+    let paused = true
+    const { base } = await boot(undefined, () => paused)
+    const { code } = server!.issueToken()
+    const post = (value: string, type = 'application/json') => fetch(base + '/api/pair', {
+      method: 'POST', headers: { 'Content-Type': type }, body: JSON.stringify(value)
+    })
+    expect((await post(code, 'text/plain')).status).toBe(415)
+    expect((await post('x'.repeat(257))).status).toBe(413)
+    expect((await post(code)).status).toBe(403)
+    paused = false
+    expect((await post(code)).status).toBe(200)
+  })
+
+  it('accepts only one concurrent redemption across QR and code, including through a proxy', async () => {
+    const { base } = await boot()
+    const { code, url } = server!.issueToken()
+    const secret = url.split('#t=')[1]
+    const post = (proof: string, ip: string) => fetch(base + '/api/pair', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+      body: JSON.stringify(proof)
+    })
+    const responses = await Promise.all([post(code, '192.0.2.1'), post(secret, '192.0.2.2')])
+    expect(responses.map(r => r.status).sort()).toEqual([200, 400])
+    expect(responses.every(r => r.headers.get('cache-control') === 'no-store')).toBe(true)
+    expect(server!.getStatus().pairedCount).toBe(2)
+    expect((await post(code, '192.0.2.3')).status).toBe(400)
+    const next = server!.issueToken()
+    for (let i = 1; i <= 5; i++) {
+      expect((await post('invalid', '192.0.2.' + i)).status).toBe(i === 5 ? 429 : 400)
+    }
+    expect((await post(next.code, '192.0.2.6')).status).toBe(429)
+  })
 
   it('health is open, rpc requires a valid bearer token', async () => {
     const { base, token } = await boot()

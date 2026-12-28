@@ -14,12 +14,31 @@ export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY)
 }
 
-/** Pull a pairing token out of the QR URL fragment (#t=…), then scrub it. */
-export function adoptTokenFromUrl(): void {
-  const match = window.location.hash.match(/[#&]t=([A-Za-z0-9_-]+)/)
-  if (match) {
-    setToken(match[1])
-    history.replaceState(null, '', window.location.pathname)
+export function invitationFromLink(link: string): string | undefined {
+  return /#t=([A-Za-z0-9_-]{43})$/.exec(link.trim())?.[1]
+}
+
+/** Send the proof only to this origin. Never follow redirects or retry a single-use request. */
+export async function pairDevice(proof: string): Promise<string> {
+  try {
+    const res = await fetch('/api/pair', {
+      method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15_000),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(proof)
+    })
+    if (res.status === 429) return 'Too many attempts. Wait 10 minutes, then request a new code.'
+    if (res.status === 400) return 'Invalid, expired or already used. Check the code or request a new one.'
+    if (res.status === 403) return 'Pairing is unavailable. Check the dashboard and your access.'
+    if (!res.ok) return 'Pairing is unavailable. Please try again later.'
+    const { token } = await res.json()
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return 'Unexpected pairing response.'
+    try {
+      setToken(token)
+    } catch {
+      return 'Cannot save pairing. Enable browser storage and request a new code.'
+    }
+    return ''
+  } catch {
+    return 'Could not reach the companion. Check your connection and access, then request a new code.'
   }
 }
 

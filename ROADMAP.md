@@ -150,11 +150,13 @@ The PWA uses origin-specific storage and relative RPC paths. Keeping the same sc
 
 ### Companion acceptance
 
+Phase 2 adds six-digit pairing inside the installed app. The owner confirmed that Safari paired by QR but the installed iPhone app opened unpaired on the previous build. Treat the two storage contexts separately. Use a fresh invitation for each. No changes to Cloudflare Access or DNS are required by this feature.
+
 The owner verified Phase 1 on Synology at `d26ea7e4de542584530f67f900fc07de1620d092`, image `sha256:228549bde02dcc59ea878496ec586659301795a675387c4b214ad18ad4b024de`. Native SQLite, offline container startup and three consecutive restarts passed. Settings and the pairing dialog showed the HTTPS base, retained internal port 8420 and preserved the token fragment. The QR rendered. This evidence predates the release text and version changes.
 
 Pending checks for the final candidate
 
-- Scan the QR with a physical iPhone. Verify the exact trusted destination, port and pairing in Safari and the Home Screen PWA. Keep the token private and confirm it disappears from the address after pairing.
+- Scan a fresh QR in Safari and verify the trusted destination and fragment removal. Generate another invitation, open the installed iPhone app and enter or paste all six digits there. Verify both sessions survive relaunch and can edit a synthetic list. Confirm reuse, expiry, regeneration and revocation behavior without recording secrets. Physical verification of the new flow remains pending.
 - Verify local and public DNS routes independently. Switch Wi-Fi to cellular and back during reads and writes. Confirm the same instance, retained pairing, correct routing after cached connections expire and no duplicated or missing edits.
 - Disconnect home internet while keeping the LAN available. Test local DNS, cold startup and authenticated operations. Separately test complete loss of connectivity and recovery. Offline container startup does not establish offline phone access.
 - Test Cloudflare Access with authorized and unauthorized remote sessions, expiry, sign-in redirects and renewed access in Safari and the installed PWA. Verify no credential leakage, unintended unpairing or public noVNC route.

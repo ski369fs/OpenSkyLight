@@ -41,6 +41,7 @@ const MIME: Record<string, string> = {
 export interface CompanionServerDeps {
   settings: Pick<SettingsService, 'getAll'>
   tokens: CompanionTokens
+  paused?: () => boolean
   /** The shared IPC pipeline with gate:'none' — the bearer token is the credential. */
   dispatch: (channel: IpcChannel, payload: unknown) => Promise<IpcResult<unknown>>
   version: string
@@ -51,7 +52,7 @@ export interface CompanionServerDeps {
 /**
  * LAN-facing HTTP server for the companion web app: serves the static mobile
  * UI and exposes an allowlisted slice of the IPC contract as POST /api/rpc/*.
- * Auth is a bearer token minted from the (PIN-gated) kiosk settings QR.
+ * A one-time dashboard invitation is exchanged for a device bearer credential.
  */
 export function createCompanionServer(deps: CompanionServerDeps) {
   const publicUrl = publicBase(process.env.COMPANION_PUBLIC_URL)
@@ -85,14 +86,14 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     res.end(payload)
   }
 
-  function readBody(req: IncomingMessage): Promise<string | null> {
+  function readBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string | null> {
     return new Promise((resolve) => {
       let size = 0
       const chunks: Buffer[] = []
       req.on('data', (chunk: Buffer) => {
-        if (size > MAX_BODY_BYTES) return
+        if (size > limit) return
         size += chunk.length
-        if (size > MAX_BODY_BYTES) {
+        if (size > limit) {
           // Stop buffering but leave the socket open long enough to send 413.
           chunks.length = 0
           resolve(null)
@@ -105,6 +106,24 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     })
   }
 
+  async function handlePair(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false })
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      return sendJson(res, 415, { ok: false })
+    }
+    const body = await readBody(req, 256)
+    if (body === null) return sendJson(res, 413, { ok: false })
+    let proof: unknown
+    try {
+      proof = JSON.parse(body)
+    } catch {
+      return sendJson(res, 400, { ok: false })
+    }
+    if (!server || deps.paused?.()) return sendJson(res, 403, { ok: false })
+    const result = deps.tokens.redeem(proof)
+    sendJson(res, result.status, result.status === 200 ? { token: result.token } : { ok: false })
+  }
+
   async function handleRpc(req: IncomingMessage, res: ServerResponse, channelRaw: string): Promise<void> {
     const ip = req.socket.remoteAddress ?? 'unknown'
     if (rateLimited(ip)) {
@@ -115,7 +134,7 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
     if (!deps.tokens.verify(token)) {
       recordAuthFail(ip)
-      sendJson(res, 401, { ok: false, error: { code: 'UNAUTHORIZED', message: 'Not paired — scan the QR code on the kiosk' } })
+      sendJson(res, 401, { ok: false, error: { code: 'UNAUTHORIZED', message: 'Not paired — request a code on the dashboard' } })
       return
     }
     let channel: IpcChannel
@@ -197,6 +216,10 @@ export function createCompanionServer(deps: CompanionServerDeps) {
 
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? '/'
+    if (url === '/api/pair') {
+      void handlePair(req, res).catch(() => sendJson(res, 503, { ok: false }))
+      return
+    }
     if (url === '/api/health' && req.method === 'GET') {
       sendJson(res, 200, { app: 'openskylight', version: deps.version })
       return
@@ -244,6 +267,7 @@ export function createCompanionServer(deps: CompanionServerDeps) {
   }
 
   function stop(): void {
+    deps.tokens.cancel()
     server?.close()
     server = null
     boundPort = null
@@ -275,14 +299,13 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     }
   }
 
-  /** Mint a pairing URL — token rides in the fragment so it never reaches server logs. */
-  function issueToken(): { url: string } {
+  /** Neither invitation proof is a device credential. */
+  function issueToken() {
     if (publicUrl === null) throw invalid(publicUrlError)
-    if (publicUrl) return { url: publicUrl + '#t=' + deps.tokens.issue() }
     const { port } = deps.settings.getAll().companion
-    const token = deps.tokens.issue()
-    const [best] = pickLanAddresses()
-    return { url: `http://${process.env.COMPANION_HOST || best || 'localhost'}:${boundPort ?? port}/#t=${token}` }
+    const base = publicUrl ?? `http://${process.env.COMPANION_HOST || pickLanAddresses()[0] || 'localhost'}:${boundPort ?? port}/`
+    const { code, secret, expiresAt } = deps.tokens.invite()
+    return { url: base + '#t=' + secret, code, expiresAt }
   }
 
   function unpairAll(): void {
