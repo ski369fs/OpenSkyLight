@@ -4,6 +4,10 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Production record — family-v1.3.0
+
+The owner confirmed the keyboard and mouse improvements work well in production. Image `openskylight:family-v1.3.0-rc-37b19ec1c596` uses revision `37b19ec1c5960f4e9ca80be56e2bd8e75aebe70c`. Image ID unavailable. Individual checklist results remain unconfirmed. In Automatic mode, tap an autofocused dialog input again to open the keyboard pending the v1.4.0 correction.
+
 ## Production record — family-v1.2.0
 
 On 28 December 2026 the owner confirmed successful Synology deployment and six-digit companion pairing on a physical iPhone.

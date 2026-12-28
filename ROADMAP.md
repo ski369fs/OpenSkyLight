@@ -185,9 +185,9 @@ Branch `feature/keyboard-mouse-improvements`. Extend [Osk.tsx](src/renderer/src/
 - Use taps and clicks for automatic activation so translated VNC touch works without hardware detection. Keep Always and Off optional. Both browsers share the same Electron focus, text and tray. Allow manual dismissal without changing modes.
 - Keep x11vnc's shared framebuffer cursor-free. Show a local pointer on desktop `vnc.html` and hide the cursor and toolbar on the Raspberry Pi `kiosk.html` page. Preserve the native Windows cursor, fullscreen and automatic reconnection without commands or extra containers.
 
-### Physical acceptance pending
+### Deployed with positive owner feedback
 
-Follow the [keyboard and cursor checklist](DEPLOYMENT.md#keyboard-and-cursor-acceptance). Compare the same fields in local Electron and on the Pi. If activation differs, compare pointer, touch, mouse, click, focus and blur events and tray stacking without capturing input values. Verify both clients simultaneously, including after reconnect, and test PIN and phone input.
+Automatic mode needs a second tap on dialog autofocus. Correct this in family-v1.4.0. Individual checks remain unconfirmed. Follow the [keyboard and cursor checklist](DEPLOYMENT.md#keyboard-and-cursor-acceptance). Compare the same fields in local Electron and on the Pi. If activation differs, compare pointer, touch, mouse, click, focus and blur events and tray stacking without capturing input values. Verify both clients simultaneously, including after reconnect, and test PIN and phone input.
 
 ## family-v1.4.0 — Weather enhancements
 
