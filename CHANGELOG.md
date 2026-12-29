@@ -2,6 +2,8 @@
 
 ## family-v1.5.0 — Release candidate
 
+- Choose ½×, 1×, 2×, 3× or 4× while cooking offline. Clear ingredient amounts and serving counts update from the saved original. The selection survives minimizing. Check ambiguous amounts and adjust quantities in instructions manually. Times and temperatures stay unchanged.
+
 - Send a public recipe link from a paired companion or import it on the dashboard. Browse Inbox, All Recipes and Recent. Sharing uses the existing pairing and requires one explicit Send tap.
 - Cook offline with grouped ingredients, checkmarks, larger text, highlighted steps and a resumable cooking view. Incomplete or conflicting recipes retain the source link for phone handoff.
 - Retry link-only and failed imports in place. Recipe retrieval now supports Windows system trust and bounded compressed responses. Recipe cards retain their group headings when structured data agrees.

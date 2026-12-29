@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import type { Recipe } from '@shared/recipes'
 import { BigButton, Dialog } from '../../components/ui'
 import { ipcInvoke } from '../../api/client'
+import { factors, scaleIngredient, scaleYield } from '@shared/recipeQuantities'
 
 function Source({ url }: { url: string }) {
   const [qr, setQr] = useState('')
@@ -20,6 +21,7 @@ export function Cooking({ recipe, minimized, minimize, close }: {
   recipe: Recipe; minimized: boolean; minimize: (value: boolean) => void; close: () => void
 }) {
   const [size, setSize] = useState(24)
+  const [factor, setFactor] = useState<typeof factors[number]>(1)
   const [step, setStep] = useState(0)
   const [source, setSource] = useState(false)
   const steps = useRef<(HTMLButtonElement | null)[]>([])
@@ -51,7 +53,7 @@ export function Cooking({ recipe, minimized, minimize, close }: {
           <h1 className="font-display max-h-28 overflow-auto text-4xl font-semibold break-words" dir="auto">{recipe.title}</h1>
           {card && <p className="mt-2 max-h-16 overflow-auto text-lg font-bold break-words text-ink-soft">
             {[card.author, card.prep && 'Prep ' + card.prep, card.cook && 'Cook ' + card.cook,
-              card.total && 'Total ' + card.total, card.yield && 'Yield ' + card.yield].filter(Boolean).join('   ·   ')}
+              card.total && 'Total ' + card.total, card.yield && 'Yield ' + scaleYield(card.yield, factor)].filter(Boolean).join('   ·   ')}
           </p>}
         </div>
         <BigButton variant="ghost" onClick={() => minimize(true)}>Minimize</BigButton>
@@ -60,12 +62,25 @@ export function Cooking({ recipe, minimized, minimize, close }: {
       {card ? <>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-5 leading-snug break-words" style={{ fontSize: size }}>
           <section aria-label="Ingredients" className="overflow-auto rounded-3xl bg-card px-6 pb-5 shadow-card">
-            <h2 className="font-display sticky top-0 z-10 bg-card py-5 text-3xl font-semibold">Ingredients</h2>
+            <div className="sticky top-0 z-10 bg-card py-4">
+              <h2 className="font-display mb-3 text-3xl font-semibold">Ingredients</h2>
+              <div role="group" aria-label="Ingredient multiplier" className="grid grid-cols-5 gap-2">
+                {factors.map(value => <button key={value} aria-pressed={value === factor}
+                  onClick={() => setFactor(value)}
+                  className={'min-h-14 rounded-2xl text-2xl font-bold ' +
+                    (value === factor ? 'bg-ember text-white' : 'bg-paper-deep text-ink')}>
+                  {value === 0.5 ? '½' : value}×
+                </button>)}
+              </div>
+              {factor !== 1 && <p className="mt-3 text-base font-semibold text-ember-deep">
+                Check unscaled amounts and adjust quantities in the instructions by hand.
+              </p>}
+            </div>
             {card.ingredients.map((group, i) => <div key={i}>
               {group.heading && <h3 className="my-3 font-bold text-ember-deep" dir="auto">{group.heading}</h3>}
               {group.lines.map((line, j) => <label key={j} className="flex min-h-16 cursor-pointer items-center gap-4 border-b border-line py-3">
                 <input type="checkbox" className="peer size-7 shrink-0 accent-ember" />
-                <span className="min-w-0 flex-1 whitespace-pre-line peer-checked:text-ink-faint peer-checked:line-through" dir="auto">{line}</span>
+                <span className="min-w-0 flex-1 whitespace-pre-line peer-checked:text-ink-faint peer-checked:line-through" dir="auto">{scaleIngredient(line, factor)}</span>
               </label>)}
             </div>)}
           </section>

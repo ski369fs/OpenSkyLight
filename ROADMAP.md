@@ -201,25 +201,27 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 
 ## family-v1.5.0 — FamilyHub Recipes and single-finger scrolling
 
-Candidate on `feature/kitchen-recipes`. Physical iPhone, Synology and touchscreen acceptance remain outstanding. See [acceptance and rollback](DEPLOYMENT.md#family-v150-recipe-candidate).
+Candidate on `feature/kitchen-recipes`. The owner confirmed iPhone and Windows recipe testing before the multiplier change. Synology, physical touchscreen and multiplier acceptance remain outstanding. See [acceptance and rollback](DEPLOYMENT.md#family-v150-recipe-candidate).
 
 - All authenticated paired companions can submit recipes by default. Keep the existing local and remote HTTPS origin and Cloudflare Access protection. No separate sharing approval or shortcut list. Prefer opening a companion import page from the tested iPhone Shortcut with only the recipe URL. Require an explicit Send tap for externally supplied links. Never embed a companion bearer in a link or shortcut.
 - Verify which browser or installed app receives the link, pairing storage, Access expiry and return from login on a physical iPhone. If needed, evaluate one-time setup from a paired companion for a submit-only credential tied to that pairing. Revocation or eviction must invalidate all derived access.
 - Provide dashboard URL import, unread Inbox, permanent library, Recent, search, confirmed deletion and companion submission, status, browsing and kitchen open requests. Deduplicate retries and limit work. Queue safely and defer processing and presentation during observance and safety holds. Auto-open by default only when idle, preserving edits and existing or minimized sessions.
 - Prefer Recipe JSON-LD, then microdata, then verified recipe cards. Preserve original Hebrew and English wording, order, groups, quantities, notes and metadata offline. Fall back to the original link for inaccessible, incomplete, ambiguous or conflicting recipes.
 - Support a landscape cooking view with adjustable text, checkmarks, step navigation and independent scrolling. Keep temporary progress separate. Restore it on resume and restore ordinary screen policy on minimize or close.
+- Scale clear leading quantities and serving counts offline at ½×, 1× (default), 2×, 3× or 4×. Always use original values, preserve uncertain amounts, warn about unchanged instruction quantities and retain the factor across minimize and resume.
+- Keep QR handoff. The Docker dashboard disables Chromium sandboxing. Direct website viewing would require separate approval and a verified sandboxed browser with private display and storage, no shared application resources, public-only network access and a restricted pixel/input bridge. Verify full-screen touch scrolling, Back to Recipe, Minimize, Close, preserved cooking state and immediate shutdown on observance or safety hold.
 - Scope single-finger scrolling to the kiosk. Verify both axes, taps, drag, sliders, calendar interactions, accidental-click prevention, recovery hold, reconnect, cursor and zoom behavior on hardware. Preserve desktop controls.
 
 Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. Reject credentials, local, private, link-local, reserved and other non-public addresses for IPv4 and IPv6. Validate DNS results and ensure the connection uses an approved address. Disable automatic redirects or repeat validation at every hop with a strict limit. Bound time, download size and decompressed size. Never execute page scripts or render untrusted HTML.
 
 Verify blocked destinations and redirects, oversized responses, malformed metadata, link-only fallback, companion submission, RTL readability and offline reopening.
 
-## family-v1.6.0 — Recipe favorites, serving adjustments and timers
+## family-v1.6.0 — Recipe favorites, unit conversions and timers
 
 Proposed branch `feature/advanced-recipes`
 
 - Add favorites, categories, shopping-list transfer and meal planner linking. Support manual creation, edits and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text.
-- Scale parsed quantities for servings while preserving originals. Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
+- Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
 - Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
 - Retain URL paste and review iPhone sharing compatibility after the initial Shortcuts rollout.
 
