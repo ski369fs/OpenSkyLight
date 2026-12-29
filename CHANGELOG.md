@@ -1,6 +1,8 @@
 # Family changelog
 
-## family-v1.4.0 — Release candidate
+## family-v1.4.0 — Deployed
+
+The owner confirmed weather and keyboard improvements are working in production. Individual checklist results remain unconfirmed.
 
 - Tap the dashboard weather for local hourly conditions, seven daily ranges and sun times. Reuse recent readings across restarts and label offline fallback.
 - Open the Automatic keyboard on first dialog autofocus without an extra tap. Physical typing and manual dismissal still hide it.

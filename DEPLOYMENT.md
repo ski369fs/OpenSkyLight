@@ -4,11 +4,15 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
-## family-v1.4.0 candidate acceptance
+## Production record — family-v1.4.0
+
+The owner confirmed weather and keyboard improvements are working in production. Image `openskylight:family-v1.4.0-rc-4f68c8836664` uses revision `4f68c883666498a2c5b77dd36e0574e527e48f4d`. Image digest unavailable. Individual checks below remain unconfirmed.
+
+### Follow-up checks
 
 Keep the existing stack and profile. No new service, migration or environment variable is required. Verify city, units, 12/24-hour format, local sunrise and sunset, overnight forecasts, touch scrolling and desktop arrows. Confirm new lists and events open the Automatic keyboard without a second tap and Done and physical typing dismiss it. Check Always, Off and observance restrictions.
 
-Open-Meteo refreshes every ten minutes. The dashboard retains its last successful response in internal settings for matching coordinates and units. Disconnect a test client from the provider at the application host, verify Cached after a failed refresh and restart, then reconnect and verify recovery. After 24 hours an expired reading is unavailable. Verify the independent frozen observance forecast and live preference. Physical checks remain pending.
+Open-Meteo refreshes every ten minutes. The dashboard retains its last successful response in internal settings for matching coordinates and units. Disconnect a test client from the provider at the application host, verify Cached after a failed refresh and restart, then reconnect and verify recovery. After 24 hours an expired reading is unavailable. Verify the independent frozen observance forecast and live preference.
 
 ## Production record — family-v1.3.0
 

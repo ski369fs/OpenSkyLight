@@ -187,11 +187,11 @@ Branch `feature/keyboard-mouse-improvements`. Extend [Osk.tsx](src/renderer/src/
 
 ### Deployed with positive owner feedback
 
-Automatic mode needs a second tap on dialog autofocus. Correct this in family-v1.4.0. Individual checks remain unconfirmed. Follow the [keyboard and cursor checklist](DEPLOYMENT.md#keyboard-and-cursor-acceptance). Compare the same fields in local Electron and on the Pi. If activation differs, compare pointer, touch, mouse, click, focus and blur events and tray stacking without capturing input values. Verify both clients simultaneously, including after reconnect, and test PIN and phone input.
+Automatic mode needs a second tap on dialog autofocus. Corrected in family-v1.4.0. Individual checks remain unconfirmed. Follow the [keyboard and cursor checklist](DEPLOYMENT.md#keyboard-and-cursor-acceptance). Compare the same fields in local Electron and on the Pi. If activation differs, compare pointer, touch, mouse, click, focus and blur events and tray stacking without capturing input values. Verify both clients simultaneously, including after reconnect, and test PIN and phone input.
 
 ## family-v1.4.0 — Weather enhancements
 
-Candidate branch `feature/weather-improvements`. Includes the v1.3.0 dialog autofocus correction.
+Deployed from `feature/weather-improvements` with positive owner feedback on weather and keyboard behavior. Includes the v1.3.0 dialog autofocus correction.
 
 Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, settings and existing icons. Keep Open-Meteo as the sole provider. No new dependency is needed. Verify Modi'in–Maccabim–Re'ut coordinates and Celsius in settings, including effects on sun-based themes.
 
