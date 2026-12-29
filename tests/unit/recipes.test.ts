@@ -136,3 +136,38 @@ it('bounds queued work and concurrent fetches', async () => {
   await new Promise(resolve => setImmediate(resolve))
   sqlite.close()
 })
+
+it('reconciles display punctuation and explicit WP notes without changing recipe values', () => {
+  const recipe = { '@type': 'Recipe', name: 'Toast', prepTime: 'PT5M',
+    recipeIngredient: ['2 slices ((thick))'], recipeInstructions: ['Toast 2 - 3 minutes.'] }
+  const card = '<article class="wprm-recipe"><h1 class="wprm-recipe-name">Toast</h1>' +
+    '<p class="wprm-recipe-prep_time">5 minutes</p><h3 class="wprm-recipe-ingredient-group-name">Base</h3>' +
+    '<li class="wprm-recipe-ingredient"><span class="wprm-checkbox-container">▢ </span>2 slices ' +
+    '<span class="wprm-recipe-ingredient-notes">(thick)</span></li>' +
+    '<p class="wprm-recipe-instruction">Toast 2 – 3 minutes.</p><aside class="wprm-recipe-notes">Cool.</aside></article>'
+  expect(extractRecipe(script(recipe) + card)).toMatchObject({ ingredients: [{ heading: 'Base', lines: ['2 slices (thick)'] }],
+    prep: 'PT5M', notes: ['Cool.'], instructions: [{ lines: recipe.recipeInstructions }] })
+  for (const changed of [card.replace('2 slices', '3 slices'), card.replace('5 minutes', '6 minutes'),
+    card.replace('3 minutes', '4 minutes'), card.replace('thick', 'thin')]) {
+    expect(extractRecipe(script(recipe) + changed)).toBeNull()
+  }
+})
+
+it.each(['link-only', 'failed'])('retries %s on the same record and deduplicates replays', async status => {
+  const { sqlite } = openDatabase(':memory:')
+  const load = vi.fn().mockResolvedValue(extractRecipe(script(schema)))
+  const service = createRecipeService(sqlite, () => signal, vi.fn(), load)
+  const url = 'https://site.example/original'
+  const first = service.submit(url, 'first')
+  sqlite.prepare('UPDATE recipe_imports SET status=?,attempts=3,message=?').run(status, 'Previous failure')
+  service.read(first.id)
+  expect(service.submit(url, 'first').status).toBe(status)
+  const retry = service.submit(url, 'retry')
+  expect(retry).toMatchObject({ id: first.id, unread: false, status: 'queued', message: null })
+  expect(service.submit(url, 'parallel').id).toBe(first.id)
+  await vi.waitFor(() => expect(service.get(first.id).status).toBe('imported'))
+  expect(service.submit(url, 'another').status).toBe('imported')
+  expect(service.list()).toHaveLength(1)
+  expect(load).toHaveBeenCalledOnce()
+  sqlite.close()
+})

@@ -1,5 +1,9 @@
+import { getCACertificates } from 'node:tls'
+import { Transform, Writable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { Resolver } from 'node:dns/promises'
-import { request as http } from 'node:http'
+import { request as http, type IncomingMessage } from 'node:http'
 import { request as https } from 'node:https'
 import { isIP } from 'node:net'
 import ipaddr from 'ipaddr.js'
@@ -51,6 +55,57 @@ async function addresses(name: string, signal: AbortSignal) {
   }
 }
 
+// Scope Windows trust to recipe HTTPS requests. Electron may ignore Node CLI flags.
+let windowsRoots: string[] | undefined
+function trustedRoots() {
+  if (process.platform !== 'win32') return undefined
+  return windowsRoots ??= [...new Set([...getCACertificates('default'), ...getCACertificates('system')])]
+}
+
+export class RecipeFailure extends Error {
+  constructor(readonly stage: string, message: string, readonly detail?: string) {
+    super(message)
+  }
+}
+
+function networkError(error: NodeJS.ErrnoException, stage: string) {
+  if (error instanceof RecipeFailure) return error
+  const code = /^[A-Z0-9_]{1,64}$/.test(error.code ?? '') ? error.code : undefined
+  if (code && /CERT|TLS|SSL|SIGNATURE|ISSUER|SELF_SIGNED/.test(code)) {
+    return new RecipeFailure('tls', 'Certificate verification failed. Check system trust and clock.', code)
+  }
+  return new RecipeFailure(stage, 'Recipe ' + stage + ' failed. Check connectivity and retry.', code)
+}
+
+async function readBody(res: IncomingMessage, limit: number, signal: AbortSignal) {
+  const encoding = (res.headers['content-encoding'] ?? 'identity').trim().toLowerCase()
+  const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'br' ? createBrotliDecompress() :
+    encoding === 'deflate' ? createInflate() : undefined
+  if (!decoder && encoding !== 'identity') throw new RecipeFailure('encoding', 'Unsupported response encoding.')
+  const chunks: Buffer[] = []
+  let received = 0
+  let decoded = 0
+  const wire = new Transform({
+    transform(chunk, _, done) {
+      received += chunk.length
+      if (received > limit) return done(new RecipeFailure('wire-limit', 'Recipe download too large.'))
+      done(null, chunk)
+    }
+  })
+  const output = new Writable({
+    write(chunk, _, done) {
+      decoded += chunk.length
+      if (decoded > limit) return done(new RecipeFailure('decoded-limit', 'Decoded recipe too large.'))
+      chunks.push(chunk)
+      done()
+    }
+  })
+  if (decoder) await pipeline(res, wire, decoder, output, { signal })
+  else await pipeline(res, wire, output, { signal })
+  if (!res.complete) throw new RecipeFailure('body', 'Incomplete download. Retry the import.')
+  return Buffer.concat(chunks)
+}
+
 type Result = { redirect: string } | { bytes: Buffer; type: string }
 function download(url: URL, address: string, image: boolean, signal: AbortSignal): Promise<Result> {
   const secure = url.protocol === 'https:'
@@ -58,13 +113,14 @@ function download(url: URL, address: string, image: boolean, signal: AbortSignal
   return new Promise((resolve, reject) => {
     // Connect to the validated literal address. Keep the original Host and TLS identity.
     const req = (secure ? https : http)({
+      ...(secure && { ca: trustedRoots(), rejectUnauthorized: true }),
       hostname: address, port: secure ? 443 : 80, path: url.pathname + url.search,
       servername: isIP(host(url)) ? undefined : host(url), agent: false, signal,
-      headers: { Host: url.host, 'Accept-Encoding': 'identity', Accept: image ? 'image/jpeg,image/png,image/webp' : 'text/html' }
+      headers: { Host: url.host, 'User-Agent': 'OpenSkyLight-FamilyHub/1.5 (recipe import)',
+        'Accept-Encoding': 'gzip, deflate, br', Accept: image ? 'image/jpeg,image/png,image/webp' : 'text/html' }
     }, res => {
-      const fail = () => { res.destroy(); reject(new Error('Recipe resource unavailable')) }
-      res.on('error', reject)
-      if (!res.socket.remoteAddress || ipaddr.process(res.socket.remoteAddress).toString() !== ipaddr.parse(address).toString()) return fail()
+      const fail = (stage: string, message: string) => { res.destroy(); reject(new RecipeFailure(stage, message)) }
+      if (!res.socket.remoteAddress || ipaddr.process(res.socket.remoteAddress).toString() !== ipaddr.parse(address).toString()) return fail('peer', 'Unexpected destination address.')
       const status = res.statusCode ?? 0
       if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
         resolve({ redirect: res.headers.location })
@@ -72,20 +128,17 @@ function download(url: URL, address: string, image: boolean, signal: AbortSignal
         return
       }
       const type = res.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? ''
-      // Refuse compressed responses so wire and decoded byte limits coincide.
-      if (status !== 200 || (res.headers['content-encoding'] ?? 'identity') !== 'identity' ||
-          Number(res.headers['content-length']) > limit ||
-          !(image ? ['image/jpeg', 'image/png', 'image/webp'].includes(type) : type === 'text/html')) return fail()
-      let size = 0
-      const chunks: Buffer[] = []
-      res.on('data', (chunk: Buffer) => {
-        size += chunk.length
-        if (size > limit) return fail()
-        chunks.push(chunk)
+      if (status !== 200) return fail('http', 'Recipe site returned HTTP ' + status + '.')
+      if (!(image ? ['image/jpeg', 'image/png', 'image/webp'].includes(type) : type === 'text/html')) {
+        return fail('content-type', 'Unsupported response type.')
+      }
+      if (Number(res.headers['content-length']) > limit) return fail('wire-limit', 'Recipe download too large.')
+      readBody(res, limit, signal).then(bytes => resolve({ bytes, type }), error => {
+        res.destroy()
+        reject(networkError(error, 'body'))
       })
-      res.on('end', () => res.complete ? resolve({ type, bytes: Buffer.concat(chunks) }) : fail())
     })
-    req.on('error', reject)
+    req.on('error', error => reject(networkError(error, 'connection')))
     req.end()
   })
 }
@@ -95,15 +148,15 @@ export async function recipeFetch(raw: string, image: boolean, signal: AbortSign
   let url = recipeUrl(raw)
   for (let hop = 0; hop <= 3; hop++) {
     signal.throwIfAborted()
-    const ips = await resolve(host(url), signal)
-    if (!ips.length || !ips.every(publicAddress)) throw invalid('Destination blocked')
+    const ips = await resolve(host(url), signal).catch(error => { throw networkError(error, 'dns') })
+    if (!ips.length || !ips.every(publicAddress)) throw new RecipeFailure('address', 'Destination blocked')
     signal.throwIfAborted()
     const result = await request(url, ips[0], image, signal)
     if ('redirect' in result) {
-      url = recipeUrl(result.redirect, url)
+      try { url = recipeUrl(result.redirect, url) } catch { throw new RecipeFailure('redirect', 'Unsafe redirect blocked.') }
       continue
     }
     return { ...result, url }
   }
-  throw invalid('Too many redirects')
+  throw new RecipeFailure('redirect', 'Too many redirects')
 }

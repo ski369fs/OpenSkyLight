@@ -30,11 +30,12 @@ export function RecipesPage({ shared, clear }: { shared: string | null; clear: (
   const recipe = detail.data
   const card = recipe?.content
   const problem = (e: unknown) => setMessage(e instanceof RpcError ? e.message : 'Check your connection or sign in again.')
-  async function send() {
+  async function send(retry?: string) {
     setSending(true)
     try {
-      const item = await rpc('recipes:import', { url: url.trim(), requestId })
+      const item = await rpc('recipes:import', { url: retry ?? url.trim(), requestId: retry ? uuidv7() : requestId })
       setMessage('FamilyHub received this recipe · ' + item.status)
+      select('')
       setUrl('')
       clear()
       renew(uuidv7())
@@ -54,7 +55,7 @@ export function RecipesPage({ shared, clear }: { shared: string | null; clear: (
           onChange={e => { setUrl(e.target.value); renew(uuidv7()); setMessage('') }} />
       </label>
       {url && <p className="break-all">{valid ? destination?.hostname : 'Enter an HTTP or HTTPS recipe link.'}</p>}
-      <button className={button + ' w-full'} disabled={!valid || sending} onClick={send}>
+      <button className={button + ' w-full'} disabled={!valid || sending} onClick={() => send()}>
         {sending ? 'Sending…' : 'Send to FamilyHub'}
       </button>
       <small>{matchMedia('(display-mode: standalone)').matches ? 'Home Screen app' : 'Browser'} · {list.isSuccess ? 'Paired' : 'Checking connection'}</small>
@@ -70,6 +71,8 @@ export function RecipesPage({ shared, clear }: { shared: string | null; clear: (
       <h2 dir="auto" className="text-xl font-bold">{recipe.title}</h2>
       {recipe.url && <a className="block break-all underline" href={recipe.url} target="_blank" rel="noreferrer noopener">Original recipe</a>}
       {recipe.message}
+      {recipe.url && ['link-only', 'failed'].includes(recipe.status) &&
+        <button className={button} disabled={sending} onClick={() => send(recipe.url!)}>Retry import</button>}
       {card?.image && <img alt="" className="max-h-52 rounded-xl" src={card.image} />}
       <button className={button} onClick={() => rpc('recipes:open', { id: selected })
         .then(() => setMessage('Kitchen request sent')).catch(problem)}>Open in kitchen</button>

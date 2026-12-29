@@ -27,15 +27,18 @@ function Library({ open, current }: { open: (id: string) => void; current?: stri
     (item.title + ' ' + (item.url ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
   if (tab === 'recent') matches.sort((a, b) => b.opened!.localeCompare(a.opened!))
 
-  async function submit() {
+  async function submit(retry?: string) {
     try {
-      const item = await ipcInvoke('recipes:import', { url: url.trim(), requestId: uuidv7() })
+      const item = await ipcInvoke('recipes:import', { url: retry ?? url.trim(), requestId: uuidv7() })
       setUrl('')
       setAdding(false)
       setSearch('')
       setTab('all')
       if (!['queued','importing'].includes(item.status)) toast('Already in your library')
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) {
+      if (retry) toast((e as Error).message)
+      else setError((e as Error).message)
+    }
   }
   return <section className="flex h-full flex-col gap-5 p-6">
     <div className="flex items-center gap-5">
@@ -57,6 +60,8 @@ function Library({ open, current }: { open: (id: string) => void; current?: stri
           <span className="break-all text-ink-soft">{item.url && new URL(item.url).hostname}</span>
           {item.message && <p className="mt-2">{item.message}</p>}
         </button>
+        {item.url && ['link-only', 'failed'].includes(item.status) &&
+          <BigButton disabled={current === item.id} onClick={() => submit(item.url!)}>Retry import</BigButton>}
         <BigButton variant="ghost" disabled={current === item.id} onClick={() => setRemove(item)}>Delete</BigButton>
       </article>)}
     </div>

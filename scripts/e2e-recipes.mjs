@@ -39,9 +39,12 @@ try {
     dns.Resolver.prototype.resolve6 = async () => []
     const { Readable } = process.getBuiltinModule('node:stream')
     const https = process.getBuiltinModule('node:https')
+    let firstMissing = true
     https.request = (options, respond) => {
-      const html = options.path.startsWith('/missing') ? '<p>Missing</p>' :
-        '<script type="application/ld+json">' + JSON.stringify(data) + '</script>'
+      const missing = options.path.startsWith('/missing')
+      const html = missing && firstMissing ? '<p>Missing</p>' :
+        '<script type="application/ld+json">' + JSON.stringify(missing ? { ...data, name: 'Recovered recipe' } : data) + '</script>'
+      if (missing) firstMissing = false
       const stream = Readable.from([Buffer.from(html)])
       Object.assign(stream, { socket: { remoteAddress: options.hostname }, complete: true,
         statusCode: 200, headers: { 'content-type': 'text/html' } })
@@ -101,6 +104,11 @@ try {
   await cooking.getByRole('img').waitFor()
   await click('Close')
   assert.ok((await invoke('recipes:list')).every(r => !r.unread))
+  const previous = (await invoke('recipes:list')).find(r => r.status === 'link-only')
+  await click('Retry import')
+  await cooking.getByText('Recovered recipe').waitFor()
+  await click('Close')
+  assert.equal((await invoke('recipes:get', { id: previous.id })).status, 'imported')
   await phone.goto(link)
   await send.click()
   await phone.getByText(/FamilyHub received/).waitFor()

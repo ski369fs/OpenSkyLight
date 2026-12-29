@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import type { Recipe, RecipeContent, RecipeNotice, RecipeSummary } from '@shared/recipes'
 import { uuidv7 } from '@shared/uuid'
 import { invalid, notFound } from './errors'
-import { recipeFetch, recipeUrl } from './recipeFetch'
+import { RecipeFailure, recipeFetch, recipeUrl } from './recipeFetch'
 import { extractRecipe } from './recipeParser'
 
 const columns = `SELECT r.id,r.title,d.url,d.opened,i.message,
@@ -10,10 +10,20 @@ const columns = `SELECT r.id,r.title,d.url,d.opened,i.message,
   FROM recipes r LEFT JOIN recipe_details d ON d.recipe_id=r.id
   LEFT JOIN recipe_imports i ON i.recipe_id=r.id WHERE r.deleted_at IS NULL`
 
+// Never write a URL, response body, raw exception or token to the log.
+function report(resource: 'image' | 'page', error: unknown) {
+  const failure = error instanceof RecipeFailure ? error : new RecipeFailure('request', 'Unable to retrieve recipe.')
+  console.warn('[recipes]', resource, failure.stage, failure.detail ?? '', failure.message)
+  return failure.message
+}
+
 export async function loadRecipe(url: string, signal: AbortSignal) {
   const page = await recipeFetch(url, false, signal)
   signal.throwIfAborted()
-  const content = extractRecipe(new TextDecoder('utf-8', { fatal: true }).decode(page.bytes))
+  let html: string
+  try { html = new TextDecoder('utf-8', { fatal: true }).decode(page.bytes) }
+  catch { throw new RecipeFailure('charset', 'The page is not valid UTF-8.') }
+  const content = extractRecipe(html)
   if (!content) return null
   const image = content.image
   delete content.image
@@ -21,7 +31,8 @@ export async function loadRecipe(url: string, signal: AbortSignal) {
     try {
       const result = await recipeFetch(recipeUrl(image, page.url).href, true, signal)
       content.image = 'data:' + result.type + ';base64,' + result.bytes.toString('base64')
-    } catch {
+    } catch (error) {
+      if (!signal.aborted) report('image', error)
       // A missing or blocked optional image never invalidates complete instructions.
     }
   }
@@ -58,12 +69,20 @@ export function createRecipeService(sql: Database.Database, signal: () => AbortS
   function submit(raw: string, requestId: string) {
     const parsed = recipeUrl(raw)
     const url = parsed.href
-    const old = sql.prepare(columns + ' AND (i.request_id=? OR d.url=?)').get(requestId, url)
-    if (old) return live(old)
+    const replay = sql.prepare(columns + ' AND i.request_id=?').get(requestId)
+    if (replay) return live(replay)
+    const existing = sql.prepare(columns + ' AND d.url=?').get(url)
+    const retry = existing ? live(existing) : undefined
+    if (retry && !['failed', 'link-only'].includes(retry.status)) return retry
     const count = sql.prepare("SELECT count(*) FROM recipe_imports WHERE status IN ('queued','importing')").pluck().get()
     if (Number(count) >= 25) throw invalid('Recipe queue full. Please try later.')
-    const id = uuidv7()
+    const id = retry?.id ?? uuidv7()
     sql.transaction(() => {
+      if (retry) {
+        sql.prepare("UPDATE recipe_imports SET request_id=?,status='queued',message=NULL,attempts=0 WHERE recipe_id=?")
+          .run(requestId, id)
+        return
+      }
       sql.prepare('INSERT INTO recipes(id,title,created_at) VALUES(?,?,?)').run(id, parsed.hostname, new Date().toISOString())
       sql.prepare('INSERT INTO recipe_details(recipe_id,url) VALUES(?,?)').run(id, url)
       sql.prepare("INSERT INTO recipe_imports(recipe_id,request_id,status) VALUES(?,?,'queued')").run(id, requestId)
@@ -91,10 +110,14 @@ export function createRecipeService(sql: Database.Database, signal: () => AbortS
     try {
       let data: RecipeContent | null = null
       let message = 'Incomplete or conflicting instructions. Check the original recipe.'
+      const timeout = AbortSignal.timeout(15000)
       try {
-        data = await load(url, AbortSignal.any([pause, controller.signal, AbortSignal.timeout(15000)]))
-      } catch {
-        message = 'Could not retrieve a safe, readable recipe. Check the original link.'
+        data = await load(url, AbortSignal.any([pause, controller.signal, timeout]))
+        if (!data && !pause.aborted && !controller.signal.aborted) console.warn('[recipes] page extraction', message)
+      } catch (error) {
+        if (!pause.aborted && !controller.signal.aborted) {
+          message = report('page', timeout.aborted ? new RecipeFailure('timeout', 'Import timed out. Retry later.') : error)
+        }
       }
       if (controller.signal.aborted) return
       if (pause.aborted || signal().aborted) {

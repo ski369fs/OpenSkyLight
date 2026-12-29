@@ -9,11 +9,16 @@ const attr = (n: Node, key: string) => 'attrs' in n ? n.attrs.find(a => a.name =
 const tag = (n: Node) => 'tagName' in n ? n.tagName : ''
 const children = (n: Node): Node[] => 'childNodes' in n ? n.childNodes : []
 const hidden = (n: Node) => ['script', 'style', 'template', 'noscript', 'iframe'].includes(tag(n))
-function text(n: Node): string {
+function text(n: Node, wrapNotes = false): string {
   if (hidden(n)) return ''
   if ('value' in n) return n.value
   if (tag(n) === 'br') return '\n'
-  return children(n).map(text).join('') + (['p', 'li', 'div'].includes(tag(n)) ? '\n' : '')
+  const classes = attr(n, 'class').split(/\s+/)
+  if (classes.includes('wprm-checkbox-container')) return ''
+  const body = children(n).map(c => text(c, wrapNotes)).join('')
+  // WP Recipe Maker wraps a dedicated ingredient-note span in parentheses in JSON-LD.
+  if (wrapNotes && classes.includes('wprm-recipe-ingredient-notes')) return '(' + body + ')'
+  return body + (['p', 'li', 'div'].includes(tag(n)) ? '\n' : '')
 }
 function clean(value: unknown) {
   if (typeof value !== 'string') return ''
@@ -75,7 +80,7 @@ function structured(r: ObjectValue): RecipeContent {
 }
 
 // Recognize explicit schema.org properties and the named WP Recipe Maker card only.
-function card(root: Node): RecipeContent {
+function card(root: Node, wrapNotes = false): RecipeContent {
   const elements = nodes(root)
   const has = (n: Node, prop: string, suffix: string) =>
     attr(n, 'itemprop').split(' ').includes(prop) || attr(n, 'class').split(/\s+/).includes('wprm-recipe-' + suffix)
@@ -94,7 +99,7 @@ function card(root: Node): RecipeContent {
         result.push({ name: value(n), itemListElement: section })
       } else if (has(n, steps ? 'recipeInstructions' : 'recipeIngredient', prefix)) {
         if (steps && /HowToSection/.test(attr(n, 'itemtype'))) throw Error('Ambiguous nested steps')
-        section.push(value(n))
+        section.push(wrapNotes && !steps ? text(n, true).trim() : value(n))
       }
     }
     if (steps && !result.length) return elements.filter(e => has(e, 'text', 'instruction-text')).map(value)
@@ -106,6 +111,40 @@ function card(root: Node): RecipeContent {
     prepTime: first('prepTime', 'prep_time'), cookTime: first('cookTime', 'cook_time'),
     totalTime: first('totalTime', 'total_time'), notes: first('recipeNotes', 'notes') || undefined,
     image: img && attr(img, 'src') })
+}
+
+// Compare representations only. Never rewrite quantities, temperature or step text.
+function comparable(line: string) {
+  return line.replace(/\s+/g, ' ').trim().replace(/ – /g, ' - ')
+}
+
+function duration(value: string) {
+  const minutes = /^(\d+) minutes?$/i.exec(value.trim())
+  return minutes ? 'PT' + minutes[1] + 'M' : value
+}
+
+function merge(best: RecipeContent, other: RecipeContent, wrapped?: RecipeContent) {
+  for (const key of ['ingredients', 'instructions'] as const) {
+    const lines = (recipe: RecipeContent) => recipe[key].flatMap(g => g.lines).map(comparable)
+    const a = lines(best)
+    const b = lines(other)
+    const alternative = wrapped && lines(wrapped)
+    if (a.length !== b.length || a.some((line, i) => line !== b[i] && line !== alternative?.[i])) return false
+    const headings = (recipe: RecipeContent) => recipe[key].map(g => [g.heading, g.lines.length])
+    if (best[key].some(g => g.heading) && other[key].some(g => g.heading) &&
+        JSON.stringify(headings(best)) !== JSON.stringify(headings(other))) return false
+    if (other[key].some(g => g.heading)) best[key] = other[key]
+  }
+  for (const key of ['title', 'yield', 'prep', 'cook', 'total'] as const) {
+    const a = best[key]
+    const b = other[key]
+    const compare = key === 'title' || key === 'yield' ? comparable : duration
+    if (a && b && compare(a) !== compare(b)) return false
+  }
+  if (best.notes?.length && other.notes?.length && JSON.stringify(best.notes) !== JSON.stringify(other.notes)) return false
+  if (!best.notes?.length) best.notes = other.notes
+  for (const key of ['yield', 'prep', 'cook', 'total', 'image', 'author'] as const) best[key] ||= other[key]
+  return true
 }
 
 export function extractRecipe(html: string): RecipeContent | null {
@@ -123,23 +162,19 @@ export function extractRecipe(html: string): RecipeContent | null {
     }
     for (const n of elements) {
       if (tag(n) !== 'script' || attr(n, 'type').split(';')[0].trim().toLowerCase() !== 'application/ld+json') continue
-      find(JSON.parse(children(n).map(text).join('')))
+      find(JSON.parse(children(n).map(c => text(c)).join('')))
     }
     const roots = elements.filter(n => /schema\.org\/Recipe\/?$/.test(attr(n, 'itemtype')) ||
       attr(n, 'class').split(/\s+/).includes('wprm-recipe'))
     if (roots.length > 4) return null
-    for (const root of roots) candidates.push(card(root))
-    const best = candidates[0]
-    if (!best) return null
-    for (const other of candidates.slice(1)) {
-      for (const key of ['title', 'ingredients', 'instructions', 'yield', 'prep', 'cook', 'total', 'notes'] as const) {
-        const a = best[key]
-        const b = other[key]
-        if (a?.length && b?.length && JSON.stringify(a) !== JSON.stringify(b)) return null
-      }
-      if (!best.notes?.length) best.notes = other.notes
-      for (const key of ['yield', 'prep', 'cook', 'total', 'image', 'author'] as const) best[key] ||= other[key]
+    let best = candidates[0]
+    for (const other of candidates.slice(1)) if (!merge(best, other)) return null
+    for (const root of roots) {
+      const visible = card(root)
+      if (!best) best = visible
+      else if (!merge(best, visible, card(root, true))) return null
     }
+    if (!best) return null
     return JSON.stringify(best).length <= 128000 ? best : null
   } catch {
     return null
