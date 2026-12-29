@@ -1,5 +1,6 @@
 /** Push events from main -> renderer (sync engine, kiosk state). */
 export type MainPushEvents = {
+  'push:recipe': import('../recipes').RecipeNotice
   'push:observance': import('../shabbat').ObservanceState
   'push:dataChanged': { domain: 'events' | 'people' | 'calendars' | 'settings' }
   'push:syncStatus': { state: 'idle' | 'syncing' | 'error'; message?: string }

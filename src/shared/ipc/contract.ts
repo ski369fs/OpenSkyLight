@@ -31,6 +31,13 @@ import type {
  * channel and the renderer gets a fully typed `ipcInvoke`.
  */
 export type IpcContract = {
+  'recipes:import': { req: { url: string; requestId: string }; res: import('../recipes').RecipeSummary }
+  'recipes:list': { req: void; res: import('../recipes').RecipeSummary[] }
+  'recipes:get': { req: { id: string }; res: import('../recipes').Recipe }
+  'recipes:open': { req: { id: string }; res: void }
+  'recipes:read': { req: { id: string }; res: void }
+  'recipes:delete': { req: { id: string }; res: void }
+  'recipes:cooking': { req: { active: boolean }; res: void }
   'app:getInfo': {
     req: void
     /** plaintextSecrets: Linux without a keyring — secrets are stored unencrypted. */
@@ -223,6 +230,7 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'rewards:',
   'lists:',
   'listItems:',
+  'recipes:',
   'meals:',
   'screensaver:',
   'kiosk:',

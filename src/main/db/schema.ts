@@ -187,6 +187,21 @@ export const recipes = sqliteTable('recipes', {
   deletedAt: text('deleted_at')
 })
 
+export const recipeDetails = sqliteTable('recipe_details', {
+  recipeId: text('recipe_id').primaryKey().references(() => recipes.id),
+  url: text('url').notNull(),
+  content: text('content'),
+  opened: text('opened')
+}, t => [index('recipe_source').on(t.url)])
+
+export const recipeImports = sqliteTable('recipe_imports', {
+  recipeId: text('recipe_id').primaryKey().references(() => recipes.id),
+  requestId: text('request_id').notNull().unique(),
+  status: text('status').notNull(),
+  message: text('message'),
+  attempts: integer('attempts').notNull().default(0)
+})
+
 export const mealSlots = sqliteTable(
   'meal_slots',
   {

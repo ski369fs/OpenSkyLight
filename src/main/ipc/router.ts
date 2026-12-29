@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import type { createRecipeService } from '../services/recipeService'
 import { ipcMain, BrowserWindow, dialog } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { DateTime } from 'luxon'
@@ -34,6 +36,7 @@ import type { BirdNetService } from '../services/birdnetService'
 import type { CompanionServer } from '../companion/companionServer'
 
 export interface Services {
+  recipes: ReturnType<typeof createRecipeService>
   settings: SettingsService
   shabbat: ReturnType<typeof createShabbatService>
   observance: ObservanceController
@@ -196,6 +199,16 @@ export function buildChannelTable(services: Services): ChannelTable {
   ): void {
     table.set(channel, { schema, fn: fn as (req: unknown) => unknown })
   }
+
+  const recipeId = z.object({ id: z.string().min(1).max(128) })
+  handle('recipes:list', null, () => services.recipes.list())
+  handle('recipes:import', z.object({ url: z.string().min(1).max(4096), requestId: z.uuid() }),
+    req => services.recipes.submit(req.url, req.requestId))
+  handle('recipes:get', recipeId, req => services.recipes.get(req.id))
+  handle('recipes:open', recipeId, req => services.recipes.open(req.id))
+  handle('recipes:read', recipeId, req => services.recipes.read(req.id))
+  handle('recipes:delete', recipeId, req => services.recipes.remove(req.id))
+  handle('recipes:cooking', z.object({ active: z.boolean() }), req => services.kiosk.cooking(req.active))
 
   handle('app:getInfo', null, () => ({
     version: familyVersion,

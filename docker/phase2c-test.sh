@@ -28,7 +28,8 @@ check_boot() {
 			const assert = require("node:assert/strict")
 			assert.equal(fs.readlinkSync("/proc/1/exe"), process.execPath)
 			const db = new (require("better-sqlite3"))("/root/.config/openskylight/openskylight.db", {readonly:true})
-			assert.equal(db.pragma("user_version", {simple:true}), 2)
+			assert.equal(db.pragma("user_version", {simple:true}), 3)
+			assert.deepEqual(db.pragma("foreign_key_check"), [])
 			assert.equal(db.pragma("quick_check", {simple:true}), "ok")
 			db.close()
 			async function checkPage(page, style, other) {
@@ -37,6 +38,8 @@ check_boot() {
 				const html = await response.text()
 				assert.ok(response.ok && html.includes("noVNC_container"))
 				assert.ok(html.includes("app/styles/" + style) && !html.includes("app/styles/" + other))
+				assert.equal(html.includes("app/kiosk-touch.js"), page === "kiosk.html")
+				if (page === "kiosk.html") assert.ok((await fetch(base + "app/kiosk-touch.js")).ok)
 				const css = await fetch(base + "app/styles/" + style)
 				assert.ok(css.ok && (await css.text()).includes("cursor:"))
 			}

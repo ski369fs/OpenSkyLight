@@ -143,7 +143,8 @@ export const settingsPatchSchema = z.object({
     .object({
       shabbat: shabbatConfig.optional(),
       weekStartsOn: z.union([z.literal(0), z.literal(1)]).optional(),
-      defaultView: z.enum(['home', 'day', 'week', 'month', 'agenda', 'chores', 'lists']).optional(),
+      recipeAutoOpen: z.boolean().optional(),
+      defaultView: z.enum(['home', 'day', 'week', 'month', 'agenda', 'chores', 'lists', 'recipes']).optional(),
       homeLayout: z.array(homeTileSchema).max(24).optional(),
       timeFormat: z.enum(['12h', '24h']).optional(),
       keyboardMode: z.enum(['auto', 'always', 'off']).optional(),

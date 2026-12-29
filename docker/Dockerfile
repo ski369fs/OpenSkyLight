@@ -50,11 +50,12 @@ RUN npm run build
 
 RUN mkdir -p /root/.config/openskylight
 
+COPY docker/kiosk-touch.js /usr/share/novnc/app/kiosk-touch.js
 COPY docker/kiosk.css /usr/share/novnc/app/styles/kiosk.css
 COPY docker/desktop.css /usr/share/novnc/app/styles/desktop.css
 
 RUN cp /usr/share/novnc/vnc.html /usr/share/novnc/kiosk.html \
-	&& sed -i 's|</head>|<link rel="stylesheet" href="app/styles/kiosk.css"></head>|' /usr/share/novnc/kiosk.html \
+	&& sed -i 's|</head>|<link rel="stylesheet" href="app/styles/kiosk.css"><script defer src="app/kiosk-touch.js"></script></head>|' /usr/share/novnc/kiosk.html \
 	&& sed -i 's|</head>|<link rel="stylesheet" href="app/styles/desktop.css"></head>|' /usr/share/novnc/vnc.html
 
 COPY docker/start.sh /start.sh

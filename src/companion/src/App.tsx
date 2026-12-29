@@ -1,3 +1,4 @@
+import { RecipesPage, takeSharedUrl } from './pages/RecipesPage'
 import { useEffect, useState } from 'react'
 import { DateTime } from 'luxon'
 import { getToken, setUnauthorizedHandler } from './api/client'
@@ -7,9 +8,12 @@ import { ChoresPage } from './pages/ChoresPage'
 import { AgendaPage } from './pages/AgendaPage'
 import { PairScreen } from './pages/PairScreen'
 
-type TabId = 'lists' | 'meals' | 'chores' | 'agenda'
+const initialShare = takeSharedUrl()
+
+type TabId = 'recipes' | 'lists' | 'meals' | 'chores' | 'agenda'
 
 const TABS: { id: TabId; label: string; icon: string }[] = [
+  { id: 'recipes', label: 'Recipes', icon: '♨' },
   { id: 'lists', label: 'Lists', icon: '✓' },
   { id: 'meals', label: 'Meals', icon: '🍽' },
   { id: 'chores', label: 'Chores', icon: '★' },
@@ -18,7 +22,16 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
 
 export default function App({ pairingError }: { pairingError: string }) {
   const [paired, setPaired] = useState(() => getToken() !== null)
-  const [tab, setTab] = useState<TabId>('lists')
+  const [tab, setTab] = useState<TabId>(initialShare !== null ? 'recipes' : 'lists')
+  const [share, setShare] = useState(initialShare)
+  useEffect(() => {
+    function receive() {
+      const url = takeSharedUrl()
+      if (url !== null) { setShare(url); setTab('recipes') }
+    }
+    window.addEventListener('hashchange', receive)
+    return () => window.removeEventListener('hashchange', receive)
+  }, [])
 
   useEffect(() => {
     // any 401 (unpaired on the kiosk, evicted storage) drops back to pairing
@@ -36,6 +49,7 @@ export default function App({ pairingError }: { pairingError: string }) {
 
       <main className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div key={tab} className="animate-rise">
+          {tab === 'recipes' && <RecipesPage shared={share} clear={() => setShare(null)} />}
           {tab === 'lists' && <ListsPage />}
           {tab === 'meals' && <MealsPage />}
           {tab === 'chores' && <ChoresPage />}

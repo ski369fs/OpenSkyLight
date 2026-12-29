@@ -7,6 +7,7 @@ import type { IpcChannel } from './contract'
  * administer the kiosk.
  */
 export const COMPANION_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
+  'recipes:import', 'recipes:list', 'recipes:get', 'recipes:read', 'recipes:open',
   'lists:getAll',
   'lists:create',
   'lists:update',

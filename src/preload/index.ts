@@ -18,6 +18,7 @@ const ALLOWED_INVOKE_PREFIXES = [
   'rewards:',
   'lists:',
   'listItems:',
+  'recipes:',
   'meals:',
   'screensaver:',
   'kiosk:',

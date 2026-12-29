@@ -1,3 +1,4 @@
+import { useRecipes } from '../recipes/Recipes'
 import { useEffect, useState } from 'react'
 import { DateTime } from 'luxon'
 import { usePeople, useSettings } from '../../api/hooks'
@@ -19,7 +20,7 @@ function useNow(): DateTime {
 
 function periodLabel(view: CalendarViewKind, focusedDate: string, weekStartsOn: 0 | 1): string {
   const d = DateTime.fromISO(focusedDate, { zone: ZONE })
-  if (view === 'home' || view === 'lists') return ''
+  if (view === 'home' || view === 'lists' || view === 'recipes') return ''
   if (view === 'day' || view === 'chores') return d.toFormat('LLL d')
   if (view === 'month') return d.toFormat('LLLL yyyy')
   if (view === 'agenda') return `From ${d.toFormat('LLL d')}`
@@ -33,6 +34,7 @@ function periodLabel(view: CalendarViewKind, focusedDate: string, weekStartsOn: 
 }
 
 export function Header() {
+  const unread = useRecipes().data?.filter(r => r.unread).length
   const now = useNow()
   const { data: settings } = useSettings()
   const { data: people = [] } = usePeople()
@@ -102,7 +104,7 @@ export function Header() {
       )}
 
       {/* period nav (removed from layout where it isn't meaningful — space matters here) */}
-      {view !== 'lists' && view !== 'home' && (
+      {view !== 'recipes' && view !== 'lists' && view !== 'home' && (
         <div className="flex shrink-0 items-center gap-1 rounded-2xl bg-paper-deep/70 p-1">
           <IconButton label="Previous" onClick={() => step(-1)}>
             <ChevronLeftIcon />
@@ -130,7 +132,8 @@ export function Header() {
           { value: 'month', label: 'Month' },
           { value: 'agenda', label: 'Agenda' },
           { value: 'chores', label: 'Chores' },
-          { value: 'lists', label: 'Lists' }
+          { value: 'lists', label: 'Lists' },
+          { value: 'recipes', label: unread ? 'Recipes · ' + unread : 'Recipes' }
         ]}
       />
 

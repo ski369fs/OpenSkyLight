@@ -199,24 +199,29 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 - Extend the ten-minute memory cache with a timestamped last successful response keyed by location and unit. Handle timeouts, network errors, HTTP failures and malformed responses. Show stale status or an unavailable state.
 - Verify offline startup, restarts, recovery, location and unit changes. Match forecast dates in local time across midnight and DST so yesterday never appears as today.
 
-## family-v1.5.0 — Kitchen recipe mode
+## family-v1.5.0 — FamilyHub Recipes and single-finger scrolling
 
-Proposed branch `feature/recipe-mode`
+Candidate on `feature/kitchen-recipes`. Physical iPhone, Synology and touchscreen acceptance remain outstanding. See [acceptance and rollback](DEPLOYMENT.md#family-v150-recipe-candidate).
 
-Accept URLs from the kiosk and authenticated companion. Prefer structured Recipe JSON-LD. Preview editable ingredients, ordered steps, servings and times. Support manual entry and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text and save locally for offline cooking.
+- All authenticated paired companions can submit recipes by default. Keep the existing local and remote HTTPS origin and Cloudflare Access protection. No separate sharing approval or shortcut list. Prefer opening a companion import page from the tested iPhone Shortcut with only the recipe URL. Require an explicit Send tap for externally supplied links. Never embed a companion bearer in a link or shortcut.
+- Verify which browser or installed app receives the link, pairing storage, Access expiry and return from login on a physical iPhone. If needed, evaluate one-time setup from a paired companion for a submit-only credential tied to that pairing. Revocation or eviction must invalidate all derived access.
+- Provide dashboard URL import, unread Inbox, permanent library, Recent, search, confirmed deletion and companion submission, status, browsing and kitchen open requests. Deduplicate retries and limit work. Queue safely and defer processing and presentation during observance and safety holds. Auto-open by default only when idle, preserving edits and existing or minimized sessions.
+- Prefer Recipe JSON-LD, then microdata, then verified recipe cards. Preserve original Hebrew and English wording, order, groups, quantities, notes and metadata offline. Fall back to the original link for inaccessible, incomplete, ambiguous or conflicting recipes.
+- Support a landscape cooking view with adjustable text, checkmarks, step navigation and independent scrolling. Keep temporary progress separate. Restore it on resume and restore ordinary screen policy on minimize or close.
+- Scope single-finger scrolling to the kiosk. Verify both axes, taps, drag, sliders, calendar interactions, accidental-click prevention, recovery hold, reconnect, cursor and zoom behavior on hardware. Preserve desktop controls.
 
 Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. Reject credentials, local, private, link-local, reserved and other non-public addresses for IPv4 and IPv6. Validate DNS results and ensure the connection uses an approved address. Disable automatic redirects or repeat validation at every hop with a strict limit. Bound time, download size and decompressed size. Never execute page scripts or render untrusted HTML.
 
-Verify blocked destinations and redirects, oversized responses, malformed metadata, manual fallback, companion submission, RTL readability and offline reopening.
+Verify blocked destinations and redirects, oversized responses, malformed metadata, link-only fallback, companion submission, RTL readability and offline reopening.
 
 ## family-v1.6.0 — Recipe favorites, serving adjustments and timers
 
 Proposed branch `feature/advanced-recipes`
 
-- Add searchable favorites and library browsing with resettable ingredient checkboxes per cooking session.
+- Add favorites, categories, shopping-list transfer and meal planner linking. Support manual creation, edits and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text.
 - Scale parsed quantities for servings while preserving originals. Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
 - Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
-- Investigate iPhone Share Sheet support and Shortcuts. Document tested compatibility and retain URL paste as a fallback.
+- Retain URL paste and review iPhone sharing compatibility after the initial Shortcuts rollout.
 
 ## family-v1.7.0 — Chores and tasks for multiple family members
 

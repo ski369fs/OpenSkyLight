@@ -21,6 +21,7 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
   let sleepTimer: NodeJS.Timeout | null = null
   let screensaverOn = false
   let sleeping = false
+  let cookingUntil = 0
   let observing = false
   let keepAwake = true
   let blockerId: number | null = null
@@ -147,10 +148,11 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
   function checkSleep() {
     const s = settings.getAll().sleep
     const now = DateTime.now()
-    setSleeping(!(observing && keepAwake) && s.enabled && isInSleepWindow(now.hour * 60 + now.minute, s.start, s.end))
+    setSleeping(Date.now() >= cookingUntil && !(observing && keepAwake) && s.enabled && isInSleepWindow(now.hour * 60 + now.minute, s.start, s.end))
   }
 
   function observe(active: boolean, awake: boolean) {
+    if (active) cookingUntil = 0
     observing = active
     keepAwake = awake
     if (active) setScreensaver(false)
@@ -164,7 +166,7 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
     if (!sleeping && blockerId === null) blockerId = powerSaveBlocker.start('prevent-display-sleep')
 
     idleTimer = setInterval(() => {
-      if (observing) return
+      if (observing || Date.now() < cookingUntil) return
       const s = settings.getAll().screensaver
       setScreensaver(s.folder !== null && idleSeconds() >= s.idleMinutes * 60)
     }, IDLE_POLL_MS)
@@ -194,7 +196,14 @@ export function createKiosk(deps: { settings: SettingsService; broadcast: (ch: s
     return { sleeping, screensaverOn }
   }
 
-  return { start, stop, status, observe, listPhotos, pickFolder, previewScreensaver, setLaunchOnStartup, getLaunchOnStartup, reportActivity }
+  // Expire the lease even if the renderer crashes without closing the view.
+  function cooking(active: boolean) {
+    cookingUntil = active && !observing ? Date.now() + 45_000 : 0
+    if (cookingUntil) setScreensaver(false)
+    checkSleep()
+  }
+
+  return { start, stop, status, cooking, observe, listPhotos, pickFolder, previewScreensaver, setLaunchOnStartup, getLaunchOnStartup, reportActivity }
 }
 
 export type Kiosk = ReturnType<typeof createKiosk>

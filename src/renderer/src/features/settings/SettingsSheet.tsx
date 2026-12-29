@@ -1236,6 +1236,12 @@ function GeneralTab() {
         />
       </div>
       <div>
+        <FieldLabel>Recipe sharing</FieldLabel>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          Open incoming recipes automatically when idle
+          <Toggle checked={settings.recipeAutoOpen} label="Open incoming recipes automatically"
+            onChange={recipeAutoOpen => mutation.mutate({ recipeAutoOpen })} />
+        </div>
         <FieldLabel>On-screen keyboard</FieldLabel>
         <SegmentedControl
           value={settings.keyboardMode}

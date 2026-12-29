@@ -1,3 +1,4 @@
+import { Recipes } from './features/recipes/Recipes'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ObservanceState } from '@shared/shabbat'
@@ -79,6 +80,7 @@ function Dashboard() {
     <div className="flex h-full flex-col" data-dashboard="" data-app-ready={ready ? 'true' : undefined}>
       <Header />
       <main className="min-h-0 flex-1">
+        <Recipes />
         {view === 'home' && <HomeView />}
         {view === 'week' && <WeekView />}
         {view === 'day' && <DayView />}
@@ -87,7 +89,7 @@ function Dashboard() {
         {view === 'chores' && <ChoresView />}
         {view === 'lists' && <ListsView />}
       </main>
-      {view !== 'chores' && view !== 'lists' && view !== 'home' && <Fab />}
+      {view !== 'recipes' && view !== 'chores' && view !== 'lists' && view !== 'home' && <Fab />}
       <EventEditor />
       <SettingsSheet />
       <OskTray mode={settings?.keyboardMode ?? 'auto'} />

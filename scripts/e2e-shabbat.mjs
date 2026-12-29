@@ -152,7 +152,7 @@ async function checkRecovery(withPin) {
       assert.equal(result.error.code, 'LOCKED')
     }
     assert.equal(await app.evaluate(() => globalThis.providerCalls), 0)
-    for (const channel of ['auth:setPin', 'settings:set', 'events:create', 'chores:complete', 'app:installUpdate',
+    for (const channel of ['recipes:import', 'recipes:get', 'recipes:open', 'recipes:cooking', 'auth:setPin', 'settings:set', 'events:create', 'chores:complete', 'app:installUpdate',
       'rss:getFeed', 'kiosk:previewScreensaver', 'kiosk:activity', 'companion:issueToken', 'sync:now']) {
       assert.equal((await invoke(channel, {})).error.code, 'LOCKED', channel)
     }

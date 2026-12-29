@@ -1,3 +1,4 @@
+import { createRecipeService } from './services/recipeService'
 import { app, BrowserWindow, powerMonitor } from 'electron'
 import { familyVersion } from '../../package.json'
 import { basename, dirname, join, resolve } from 'path'
@@ -59,7 +60,7 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
-    const { db } = openDatabase(join(app.getPath('userData'), 'openskylight.db'))
+    const { db, sqlite } = openDatabase(join(app.getPath('userData'), 'openskylight.db'))
     const deviceTz = (): string => DateTime.local().zoneName ?? 'UTC'
 
     const settings = createSettingsService(db)
@@ -73,6 +74,7 @@ if (!gotLock) {
     const previewAt = isolatedTest && process.env.OSL_OBSERVANCE_PREVIEW_AT
     const previewOffset = previewAt ? Date.parse(previewAt) - Date.now() : 0
     const clock = () => Date.now() + previewOffset
+    let resumeImports: (() => void) | undefined
     const observance = createObservanceController({
       settings, auth, clock, previewOffset,
       find: (config, ms, dismissed) => nextInterval(db, config, ms, dismissed),
@@ -84,6 +86,7 @@ if (!gotLock) {
           win.webContents.setAudioMuted(!!state.display?.suppressSounds)
         }
         broadcast('push:observance', state)
+        if (!active && resumeImports) setImmediate(resumeImports)
       }
     })
     openWindow = () => {
@@ -157,7 +160,10 @@ if (!gotLock) {
     })
     app.on('will-quit', () => companion.shutdown())
 
+    const recipes = createRecipeService(sqlite, observance.signal, event => broadcast('push:recipe', event))
+    resumeImports = recipes.pump
     const services: Services = {
+      recipes,
       settings,
       people: createPeopleService(db),
       calendars: createCalendarService(db),
@@ -188,6 +194,7 @@ if (!gotLock) {
     kiosk.start()
     updater.start()
     companion.applySettings()
+    recipes.start()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) openWindow()

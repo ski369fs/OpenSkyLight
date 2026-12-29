@@ -60,7 +60,8 @@ export async function rpc<K extends IpcChannel>(
   channel: K,
   req: IpcContract[K]['req']
 ): Promise<IpcContract[K]['res']> {
-  const res = await fetch(`/api/rpc/${channel}`, {
+  const res = await fetch(channel === 'recipes:import' ? '/api/recipes/import' : `/api/rpc/${channel}`, {
+    redirect: 'error',
     method: 'POST',
     headers: {
       Authorization: `Bearer ${getToken() ?? ''}`,
@@ -68,12 +69,13 @@ export async function rpc<K extends IpcChannel>(
     },
     body: req === undefined ? '' : JSON.stringify(req)
   })
-  if (res.status === 401) {
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('Reopen the companion to sign in')
+  const json = (await res.json()) as IpcResult<IpcContract[K]['res']>
+  if (res.status === 401 && !json.ok && json.error?.code === 'UNAUTHORIZED') {
     clearToken()
     onUnauthorized()
     throw new RpcError('UNAUTHORIZED', 'Not paired')
   }
-  const json = (await res.json()) as IpcResult<IpcContract[K]['res']>
   if (!json.ok) throw new RpcError(json.error.code, json.error.message)
   return json.data
 }

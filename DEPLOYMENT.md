@@ -4,6 +4,32 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## family-v1.5.0 recipe candidate
+
+### Phone sharing
+
+Use a synthetic paired companion on an isolated test origin first. Do not test an unfinished version through production routing. A LAN-only HTTP test can verify pairing and submission on a trusted network. Use HTTPS for remote and installed-app acceptance. Keep the existing split DNS, Access application, audience validation and reverse proxy. No new service tokens, Access exclusions or published ports are required. Never expose noVNC remotely.
+
+1. Duplicate the working iOS Shortcut. Accept URLs and Text from the Share Sheet, then use Get URLs from Shortcut Input. Choose one item if more than one URL is present.
+2. URL Encode that single URL once. In a Text action enter the companion origin followed by `/recipes/import#url=` and insert the URL Encoded Text variable immediately after the equals sign. Use Open URLs on the resulting text. Never put a pairing secret, bearer or Access token in the Shortcut.
+3. Share a public recipe from Chrome. Check the Browser or Home Screen app label and the paired status. Pair the receiving browser once using the existing six-digit flow if needed. Check the destination and tap Send to FamilyHub. Confirm an acknowledgement and a single Inbox entry. The browser displays the result. The Shortcut does not store a credential.
+4. Repeat after closing and reopening, over Wi-Fi and cellular, after Access expiry and after a network transition. If the login redirect loses the incoming link, share again after login. Check that revocation blocks further submissions. Never use private or signed URLs. Original URLs, including query parameters, are saved locally and visible to paired devices.
+
+### Import and cooking checks
+
+The main process fetches public HTTP(S) on standard ports only. It checks every DNS answer and redirect and connects to a validated address. Up to three redirects, 15 seconds per import, 2 MiB UTF-8 HTML, 1 MiB optional JPEG, PNG or WebP. Only identity encoding is accepted. Two workers share a 25-item queue. The companion limits recipe mutations to 10 per pairing and 30 globally each minute. No live third-party page runs inside Electron. A QR handoff and original URL are available when the source is inaccessible or extraction is uncertain. Do not assume a site publishes accurate metadata. Compare cooking-critical information with the original.
+
+Verify Hebrew and English, groups, temperatures, notes, link-only fallback and duplicate submissions. Confirm idle opening and opt-out, editing protection, minimized progress, independent scrolling, text sizing, sleep restoration, deletion and offline reopening. Active cooking progress is temporary. Active observance and safety holds block recipe RPCs. Existing imports pause and resume later. Retry new submissions after the hold ends.
+
+The kiosk adapter maps a swipe to wheel input and a stationary hold followed by movement to dragging. Test vertical and horizontal swipes, taps without accidental clicks, calendar, home-grid editing, sliders, four-second recovery hold, disabled pinch, fullscreen, reconnect and both cursors simultaneously. Check physical screen wake behavior separately from application sleep. Automated canvas tests simulate the transport and cannot certify a physical Pi.
+
+### Upgrade and rollback
+
+1. Build once from the exact approved revision using `bash docker/phase2c-test.sh build`. Record the image ID and revision label. Run `bash docker/phase2c-test.sh offline` against that same image. Verify schema 3, SQLite checks, both noVNC pages and three restarts. Use isolated test storage only.
+2. Before any approved production change, record the running v1.4.0 image ID and private stack, stop writers and copy the entire configuration with ownership, hidden files, SQLite sidecars and encryption material. Compare the files. Check integrity, foreign keys and schema 2 on a disposable copy. Keep the verified backup untouched.
+3. With approval promote the tested image by ID through Portainer, preserving mounts and networking. Verify schema 3, recipe_details, recipe_imports, integrity, foreign keys, existing recipes and meal references. Check calendar, weather, keyboard, pairing and Shabbat behavior. Complete the focused physical checks above.
+4. For rollback stop writers, preserve the schema 3 profile separately, reconcile new writes with the owner, restore the complete matching schema 2 backup into an empty profile and restore the recorded v1.4.0 image and stack. Never lower user_version manually. Recheck integrity, foreign keys, records and kiosk startup.
+
 ## Production record — family-v1.4.0
 
 The owner confirmed weather and keyboard improvements are working in production. Image `openskylight:family-v1.4.0-rc-4f68c8836664` uses revision `4f68c883666498a2c5b77dd36e0574e527e48f4d`. Image digest unavailable. Individual checks below remain unconfirmed.

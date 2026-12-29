@@ -225,6 +225,23 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (scope, entry, boundary),
     FOREIGN KEY (scope, entry) REFERENCES shabbat_periods(scope, entry)
   );
+  `,
+  // 003 — Preserve legacy recipes and meal references. New rows carry import metadata.
+  `
+  CREATE TABLE recipe_details (
+    recipe_id TEXT PRIMARY KEY NOT NULL REFERENCES recipes(id),
+    url TEXT NOT NULL,
+    content TEXT,
+    opened TEXT
+  );
+  CREATE INDEX recipe_source ON recipe_details(url);
+  CREATE TABLE recipe_imports (
+    recipe_id TEXT PRIMARY KEY NOT NULL REFERENCES recipes(id),
+    request_id TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
   `
 ]
 

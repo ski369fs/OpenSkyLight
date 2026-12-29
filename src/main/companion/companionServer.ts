@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { promises as fs } from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
@@ -124,6 +125,8 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     sendJson(res, result.status, result.status === 200 ? { token: result.token } : { ok: false })
   }
 
+  let imports: { at: number; device: string }[] = []
+
   async function handleRpc(req: IncomingMessage, res: ServerResponse, channelRaw: string): Promise<void> {
     const ip = req.socket.remoteAddress ?? 'unknown'
     if (rateLimited(ip)) {
@@ -148,7 +151,18 @@ export function createCompanionServer(deps: CompanionServerDeps) {
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Unknown channel' } })
       return
     }
-    const body = await readBody(req)
+    const recipe = channel === 'recipes:import' || channel === 'recipes:open' || channel === 'recipes:read'
+    if (recipe) {
+      const now = Date.now()
+      const device = createHash('sha256').update(token).digest('hex')
+      imports = imports.filter(entry => now - entry.at < 60_000)
+      if (imports.length >= 30 || imports.filter(entry => entry.device === device).length >= 10) {
+        sendJson(res, 429, { ok: false, error: { code: 'RATE_LIMITED', message: 'Wait a minute before retrying' } })
+        return
+      }
+      imports.push({ at: now, device })
+    }
+    const body = await readBody(req, recipe ? 8192 : MAX_BODY_BYTES)
     if (body === null) {
       res.setHeader('Connection', 'close')
       sendJson(res, 413, { ok: false, error: { code: 'TOO_LARGE', message: 'Request too large' } })
@@ -161,8 +175,11 @@ export function createCompanionServer(deps: CompanionServerDeps) {
       sendJson(res, 400, { ok: false, error: { code: 'INVALID', message: 'Body must be JSON' } })
       return
     }
+    if (channel.startsWith('recipes:') && (!server || !deps.tokens.verify(token))) {
+      return sendJson(res, 401, { ok: false, error: { code: 'UNAUTHORIZED', message: 'Not paired' } })
+    }
     const result = await deps.dispatch(channel, payload)
-    sendJson(res, 200, result)
+    sendJson(res, channel === 'recipes:import' && result.ok ? 202 : 200, result)
   }
 
   async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> {
@@ -224,7 +241,7 @@ export function createCompanionServer(deps: CompanionServerDeps) {
       sendJson(res, 200, { app: 'openskylight', version: deps.version })
       return
     }
-    const rpcMatch = url.match(/^\/api\/rpc\/([^/?]+)$/)
+    const rpcMatch = url === '/api/recipes/import' ? ['', 'recipes:import'] : url.match(/^\/api\/rpc\/([^/?]+)$/)
     if (rpcMatch) {
       if (req.method !== 'POST') {
         sendJson(res, 405, { ok: false, error: { code: 'METHOD', message: 'POST only' } })
