@@ -57,6 +57,34 @@ try {
     const result = await events()
     assert.ok(result.length && result.every(e => e.type === 'wheel' && e[axis] > 0))
   }
+  // Fast taps never wait for the drag timer or send redundant hover packets.
+  await page.evaluate(() => {
+    for (let i = 0; i < 25; i++) {
+      window.touch('touchstart', 400, 400, 1)
+      window.touch('touchend', 400, 400, 0)
+    }
+  })
+  assert.deepEqual((await events()).map(e => e.type), Array(25).fill(['mousedown', 'mouseup']).flat())
+  await touch('touchstart', 400, 400)
+  await touch('touchcancel', 400, 400, 0)
+  await page.waitForTimeout(450)
+  assert.deepEqual(await events(), [])
+  for (const type of ['blur', 'offline', 'pagehide', 'disconnect', 'touchcancel']) {
+    await page.evaluate(() => document.documentElement.classList.add('noVNC_connected'))
+    await touch('touchstart', 400, 400)
+    await page.waitForFunction(() => window.events.some(e => e.type === 'mousedown'))
+    if (type === 'touchcancel') await touch(type, 400, 400, 0)
+    else await page.evaluate(type => {
+      if (type === 'disconnect') document.documentElement.classList.remove('noVNC_connected')
+      else window.dispatchEvent(new Event(type))
+    }, type)
+    await touch('touchend', 400, 400)
+    assert.deepEqual((await events()).map(e => e.type), ['mousemove', 'mousedown', 'mouseup'])
+  }
+  await touch('touchstart', 25, 25)
+  await touch('touchstart', 400, 400)
+  await touch('touchend', 400, 400)
+  assert.deepEqual((await events()).map(e => e.type), ['mousemove', 'mousedown', 'mouseup', 'mousedown', 'mouseup'])
   await touch('touchstart', 300, 300)
   await touch('touchstart', 300, 300, 2)
   await touch('touchend', 300, 300)
@@ -82,6 +110,16 @@ try {
   await touch('touchend', week.x + 8, week.y + 10)
   await replay()
   await page.getByLabel('Add event').waitFor()
+  await page.getByLabel('Add event').click()
+  const title = page.getByPlaceholder("What's happening?")
+  const z = await page.locator('[data-skbtn="z"]').boundingBox()
+  for (let i = 0; i < 8; i++) {
+    await touch('touchstart', z.x + 12, z.y + 12)
+    await touch('touchend', z.x + 12, z.y + 12)
+  }
+  await replay()
+  assert.equal(await title.inputValue(), 'zzzzzzzz')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
   await page.evaluate(() => {
     const input = document.createElement('input')

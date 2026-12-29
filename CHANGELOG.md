@@ -2,6 +2,8 @@
 
 ## family-v1.5.0 — Release candidate
 
+- Make each on-screen key press a single edit, including Backspace. Reduce kiosk tap traffic, cancel interrupted touch gestures and release held X11 input when the last viewer disconnects.
+
 - Choose ½×, 1×, 2×, 3× or 4× while cooking offline. Clear ingredient amounts and serving counts update from the saved original. The selection survives minimizing. Check ambiguous amounts and adjust quantities in instructions manually. Times and temperatures stay unchanged.
 
 - Send a public recipe link from a paired companion or import it on the dashboard. Browse Inbox, All Recipes and Recent. Sharing uses the existing pairing and requires one explicit Send tap.

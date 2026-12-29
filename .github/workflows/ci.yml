@@ -93,6 +93,9 @@ jobs:
           npm run typecheck
           npm test
 
+      - name: Verify last-viewer input cleanup on an isolated display
+        run: xvfb-run -a python3 -I scripts/test-release-input.py
+
       - name: Build and package the .deb tree
         run: |
           npm run build

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useState } from 'react'
 import Keyboard from 'react-simple-keyboard'
 import type { AppSettings } from '@shared/types'
 import 'react-simple-keyboard/build/css/index.css'
@@ -80,7 +80,7 @@ const DISPLAY = {
 }
 
 /** Mounted only in Dashboard. VNC touch and mouse clicks can look identical to Electron. */
-export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
+export const OskTray = memo(function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
   const [target, setTarget] = useState<Field | null>(null)
   const [layout, setLayout] = useState<keyof typeof LAYOUTS>('default')
 
@@ -120,6 +120,8 @@ export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
     document.addEventListener('pointerdown', pointerDown, true)
     document.addEventListener('pointerup', pointerEnd, true)
     document.addEventListener('pointercancel', pointerEnd, true)
+    document.addEventListener('lostpointercapture', pointerEnd, true)
+    window.addEventListener('blur', pointerEnd)
     document.addEventListener('focusin', focus)
     document.addEventListener('focusout', blur)
     document.addEventListener('click', click, true)
@@ -128,6 +130,8 @@ export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
       document.removeEventListener('pointerdown', pointerDown, true)
       document.removeEventListener('pointerup', pointerEnd, true)
       document.removeEventListener('pointercancel', pointerEnd, true)
+      document.removeEventListener('lostpointercapture', pointerEnd, true)
+      window.removeEventListener('blur', pointerEnd)
       document.removeEventListener('focusin', focus)
       document.removeEventListener('focusout', blur)
       document.removeEventListener('click', click, true)
@@ -168,6 +172,8 @@ export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
   return (
     <div dir="ltr" className="osl-osk-tray fixed inset-x-0 bottom-0 z-[60] border-t border-line bg-paper/95 px-3 py-3 shadow-float backdrop-blur-md">
       <div className={numeric(target) ? 'mx-auto max-w-sm' : 'mx-auto max-w-4xl'}>
+        {/* VNC may lose the release. Use only the library's pointer-down path,
+            with no repeat timer even for destructive keys like Backspace. */}
         <Keyboard
           theme="hg-theme-default osl-keyboard"
           layout={LAYOUTS}
@@ -176,9 +182,10 @@ export function OskTray({ mode }: { mode: AppSettings['keyboardMode'] }) {
           preventMouseDownDefault
           stopMouseDownPropagation
           disableCaretPositioning
+          disableButtonHold
           onKeyPress={press}
         />
       </div>
     </div>
   )
-}
+})

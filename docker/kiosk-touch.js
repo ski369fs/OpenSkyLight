@@ -12,16 +12,24 @@
     }))
   }
 
-  function press() {
-    mouse('mousemove', contact.start, 0)
-    mouse('mousedown', contact.start, 1)
+  function press(tap = false) {
+    // RFB button messages carry the coordinates. A tap needs no hover or drag.
+    if (!tap) mouse('mousemove', contact.start, 0)
     contact.mode = 'drag'
+    mouse('mousedown', contact.start, 1)
+    if (!tap) armWatchdog()
+  }
+
+  function armWatchdog() {
+    clearTimeout(contact.timer)
+    // Bound a missing touchend without shortening the four-second recovery hold.
+    contact.timer = setTimeout(interrupt, 15000)
   }
 
   function release(cancel) {
     if (!contact) return
     clearTimeout(contact.timer)
-    if (contact.mode === 'pending' && !cancel) press()
+    if (contact.mode === 'pending' && !cancel) press(true)
     if (contact.mode === 'drag') mouse('mouseup', contact.last, 0)
     contact = undefined
   }
@@ -36,6 +44,8 @@
       return
     }
     if (event.type === 'touchstart') {
+      // A fresh single contact supersedes any orphaned touch after a lost end.
+      release(true)
       const start = event.touches[0]
       const canvas = event.target
       const rect = canvas.getBoundingClientRect()
@@ -44,13 +54,14 @@
       if ((start.clientX - rect.left) * canvas.width / rect.width < 90 &&
           (start.clientY - rect.top) * canvas.height / rect.height < 90) press()
       else contact.timer = setTimeout(() => {
-        if (canvas.isConnected) press()
-        else release(true)
+        if (canvas.isConnected && !document.hidden) press()
+        else interrupt()
       }, 380)
       return
     }
     if (!contact) return
     const point = event.changedTouches[0]
+    if (!point || point.identifier !== contact.start.identifier) return interrupt()
     if (contact.mode === 'pending') {
       const dx = point.clientX - contact.start.clientX
       const dy = point.clientY - contact.start.clientY
@@ -59,7 +70,10 @@
         contact.mode = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
       }
     }
-    if (contact.mode === 'drag') mouse('mousemove', point, 1)
+    if (contact.mode === 'drag') {
+      if (event.type === 'touchmove') armWatchdog()
+      if (point.clientX !== contact.last.clientX || point.clientY !== contact.last.clientY) mouse('mousemove', point, 1)
+    }
     if (contact.mode === 'x' || contact.mode === 'y') {
       const horizontal = contact.mode === 'x'
       const axis = horizontal ? 'clientX' : 'clientY'
@@ -82,5 +96,19 @@
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     document.addEventListener(type, handle, { capture: true, passive: false })
   }
-  window.addEventListener('blur', () => { release(true); blocked = false })
+  function interrupt() {
+    release(true)
+    blocked = false
+  }
+  for (const type of ['blur', 'pagehide', 'offline']) window.addEventListener(type, interrupt)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt() })
+  document.addEventListener('pointercancel', e => {
+    if (e.target === contact?.canvas) interrupt()
+  }, true)
+  // noVNC removes this class on disconnect, even if it reuses the canvas.
+  const root = document.documentElement
+  new MutationObserver(records => {
+    if (records.some(r => r.oldValue?.split(/\s+/).includes('noVNC_connected')) &&
+        !root.classList.contains('noVNC_connected')) interrupt()
+  }).observe(root, { attributes: true, attributeFilter: ['class'], attributeOldValue: true })
 })()

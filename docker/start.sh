@@ -41,7 +41,9 @@ xset s off
 
 openbox &
 
-x11vnc -display :99 -forever -shared -nopw -localhost -rfbport 5900 -cursor none -nocursorpos &
+# X11 input is shared. Only release orphaned input when the last viewer leaves.
+x11vnc -display :99 -forever -shared -nopw -localhost -rfbport 5900 -cursor none -nocursorpos \
+	-gone 'if [ "$RFB_CLIENT_COUNT" = 0 ]; then python3 -I /app/docker/release-input.py; fi' &
 
 websockify --web=/usr/share/novnc/ 6080 localhost:5900 &
 

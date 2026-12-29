@@ -27,6 +27,12 @@ Verify Hebrew and English, groups, temperatures, notes, link-only fallback and d
 
 The kiosk adapter maps a swipe to wheel input and a stationary hold followed by movement to dragging. Test vertical and horizontal swipes, taps without accidental clicks, calendar, home-grid editing, sliders, four-second recovery hold, disabled pinch, fullscreen, reconnect and both cursors simultaneously. Check physical screen wake behavior separately from application sleep. Automated canvas tests simulate the transport and cannot certify a physical Pi.
 
+### Kiosk input acceptance
+
+- Use the existing kiosk page and desktop viewer simultaneously. Reload the kiosk page after upgrading. Rapidly type repeated letters in a new list and calendar dialog. Check Hebrew, numbers, selection replacement and physical typing. Hold Z and Backspace separately for two seconds. Each on-screen press should edit once. Dismiss during a hold and confirm the next field receives no stray edits.
+- Taps send down and up on release. A stationary 380 ms hold begins a drag. An idle drag times out after 15 seconds. Check scroll cancellation and the four-second upper-left recovery gesture. Interrupt a drag by switching tabs and disconnecting. Verify reconnection and a clean next tap. Repeat after disconnecting the last client while holding Shift. The x11vnc disconnect hook uses the image's Python and XTest libraries only when no viewer remains. A hard disconnect with another viewer connected cannot safely clear shared keys globally. Check the remaining desktop client and release any held modifier there.
+- Keep the 1920×1080 display and existing quality, compression and x11vnc refresh settings for the baseline. Compare 40 taps on the same field and page before and after. Record missed or duplicate edits and measure finger-to-visible-character delay with video. Sample the test container with Docker stats and observe Pi browser CPU and memory at idle and while typing. Local Electron event timings exclude touch duration, VNC transport, display refresh and the Pi.
+
 ### Upgrade and rollback
 
 1. Build once from the exact approved revision using `bash docker/phase2c-test.sh build`. Record the image ID and revision label. Run `bash docker/phase2c-test.sh offline` against that same image. Verify schema 3, SQLite checks, both noVNC pages and three restarts. Use isolated test storage only.

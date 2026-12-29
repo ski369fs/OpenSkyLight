@@ -24,6 +24,46 @@ try {
   const name = page.getByPlaceholder('e.g. Groceries')
   // New dialogs open the tray without a second tap. Refocusing after Done must not.
   await visible(name)
+  // Mouse events here match the remote Electron side of a VNC connection.
+  async function down(key) {
+    const b = await tray.locator(`[data-skbtn="${key}"]`).boundingBox()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    await page.mouse.down()
+  }
+  await down('z')
+  await page.waitForTimeout(1250) // exceeds several library repeat intervals
+  assert.equal(await name.inputValue(), 'z')
+  await page.mouse.up()
+  const rapid = 'zzxzzxzzxzzxzzxzzxzzxzzx'
+  for (const key of rapid) {
+    await down(key)
+    await page.mouse.up()
+  }
+  assert.equal(await name.inputValue(), 'z' + rapid)
+  await down('{bksp}')
+  await page.waitForTimeout(950)
+  await page.mouse.up()
+  const expected = 'z' + rapid.slice(0, -1)
+  assert.equal(await name.inputValue(), expected)
+  await down('x')
+  await tray.locator('[data-skbtn="x"]').evaluate(el => {
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true }))
+    }
+    window.dispatchEvent(new Event('blur'))
+  })
+  await page.waitForTimeout(900)
+  assert.equal(await name.inputValue(), expected + 'x')
+  await page.mouse.up()
+  await down('z')
+  await page.keyboard.press('Escape')
+  await hidden()
+  await page.waitForTimeout(900)
+  await page.mouse.up()
+  assert.equal(await name.inputValue(), expected + 'xz')
+  await name.fill('')
+  await name.click()
+  await visible(name)
   await press('{done}')
   await name.evaluate(el => { el.blur(); el.focus() })
   await hidden()

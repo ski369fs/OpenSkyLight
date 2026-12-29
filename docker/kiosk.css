@@ -1,5 +1,9 @@
 /* OpenSkyLight touchscreen kiosk */
 
+#noVNC_container canvas {
+	touch-action: none;
+}
+
 #noVNC_control_bar_anchor,
 #noVNC_control_bar,
 #noVNC_control_bar_handle {

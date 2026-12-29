@@ -209,7 +209,7 @@ Candidate on `feature/kitchen-recipes`. The owner confirmed iPhone and Windows r
 - Prefer Recipe JSON-LD, then microdata, then verified recipe cards. Preserve original Hebrew and English wording, order, groups, quantities, notes and metadata offline. Fall back to the original link for inaccessible, incomplete, ambiguous or conflicting recipes.
 - Support a landscape cooking view with adjustable text, checkmarks, step navigation and independent scrolling. Keep temporary progress separate. Restore it on resume and restore ordinary screen policy on minimize or close.
 - Scale clear leading quantities and serving counts offline at ½×, 1× (default), 2×, 3× or 4×. Always use original values, preserve uncertain amounts, warn about unchanged instruction quantities and retain the factor across minimize and resume.
-- Keep QR handoff. The Docker dashboard disables Chromium sandboxing. Direct website viewing would require separate approval and a verified sandboxed browser with private display and storage, no shared application resources, public-only network access and a restricted pixel/input bridge. Verify full-screen touch scrolling, Back to Recipe, Minimize, Close, preserved cooking state and immediate shutdown on observance or safety hold.
+- Keep QR handoff for original websites. Defer on-screen browsing to the v1.6.0 feasibility review.
 - Scope single-finger scrolling to the kiosk. Verify both axes, taps, drag, sliders, calendar interactions, accidental-click prevention, recovery hold, reconnect, cursor and zoom behavior on hardware. Preserve desktop controls.
 
 Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. Reject credentials, local, private, link-local, reserved and other non-public addresses for IPv4 and IPv6. Validate DNS results and ensure the connection uses an approved address. Disable automatic redirects or repeat validation at every hop with a strict limit. Bound time, download size and decompressed size. Never execute page scripts or render untrusted HTML.
@@ -219,6 +219,8 @@ Verify blocked destinations and redirects, oversized responses, malformed metada
 ## family-v1.6.0 — Recipe favorites, unit conversions and timers
 
 Proposed branch `feature/advanced-recipes`
+
+- Evaluate original recipe website viewing only if secure browser isolation is feasible. The Docker dashboard disables Chromium sandboxing. Require a verified sandboxed browser with private display and storage, no shared application resources, public-only network access and a restricted pixel/input bridge. Verify full-screen touch scrolling, Back to Recipe, Minimize, Close, preserved cooking state and immediate shutdown on observance or safety hold. Retain QR handoff.
 
 - Add favorites, categories, shopping-list transfer and meal planner linking. Support manual creation, edits and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text.
 - Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
