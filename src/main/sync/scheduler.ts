@@ -1,4 +1,5 @@
-import { currentBinding } from '../services/calendarBinding'
+import { activeCalendar, current } from '../services/calendarPolicy'
+import type { createDiscovery } from './googleDiscovery'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars } from '../db/schema'
@@ -19,6 +20,7 @@ export interface SyncStatus {
 
 export function createSyncManager(deps: {
   db: AppDb
+  discovery?: ReturnType<typeof createDiscovery>
   paused?: () => boolean
   auth: GoogleAuth
   google: GoogleSync
@@ -47,6 +49,16 @@ export function createSyncManager(deps: {
     let anyError: string | null = null
     setState('syncing')
     try {
+      const refresh = deps.discovery?.refresh()
+      if (refresh) {
+        try {
+          await refresh
+          if (!deps.paused?.()) broadcast('push:dataChanged', { domain: 'calendars' })
+        } catch {
+          anyError = 'Calendar refresh failed. Previous metadata retained.'
+        }
+      }
+      if (deps.paused?.()) return
       // 1. push local edits first so pulls don't race them
       try {
         anyChange = (await outbox.drain()) || anyChange
@@ -58,7 +70,7 @@ export function createSyncManager(deps: {
       const googleCals = db
         .select()
         .from(calendars)
-        .where(and(currentBinding, eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
+        .where(and(activeCalendar, eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
         .all()
       for (const cal of googleCals) {
         if (deps.paused?.()) return
@@ -66,7 +78,8 @@ export function createSyncManager(deps: {
           anyChange = (await google.pullCalendar(cal)) || anyChange
         } catch (err) {
           if (deps.paused?.()) return
-          const message = err instanceof Error ? err.message : 'sync failed'
+          if (!current(db, cal)) continue
+          const message = 'Calendar synchronization failed'
           anyError = message
           db.update(calendars).set({ syncError: message }).where(eq(calendars.id, cal.id)).run()
           if (httpStatus(err) === 401 && cal.googleAccountId) {
@@ -125,7 +138,7 @@ export function createSyncManager(deps: {
     const rows = db
       .select()
       .from(calendars)
-      .where(and(currentBinding, isNull(calendars.deletedAt)))
+      .where(and(activeCalendar, isNull(calendars.deletedAt)))
       .all()
       .filter((c) => c.provider !== 'local')
     return {
@@ -141,7 +154,16 @@ export function createSyncManager(deps: {
     }
   }
 
-  return { start, stop, syncNow, getStatus }
+  async function refreshCalendars(reset = false) {
+    if (reset) deps.discovery?.reset()
+    await deps.discovery?.refresh(true)
+    if (!deps.paused?.()) {
+      broadcast('push:dataChanged', { domain: 'calendars' })
+      syncNow()
+    }
+  }
+
+  return { start, stop, syncNow, getStatus, refreshCalendars }
 }
 
 export type SyncManager = ReturnType<typeof createSyncManager>

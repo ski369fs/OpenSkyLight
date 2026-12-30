@@ -169,14 +169,17 @@ export const googleCredentialsSchema = z.object({
 
 export const accountIdSchema = z.object({ accountId: id })
 
-export const googleCalendarSelectSchema = z.object({
-  accountId: id,
-  googleCalendarId: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
-  color: hexColor,
-  readOnly: z.boolean(),
-  selected: z.boolean()
-})
+export const googleManagementSchema = z.union([
+  z.strictObject({ id, enabled: z.boolean() }),
+  z.strictObject({ id, allowEditing: z.boolean() }),
+  z.strictObject({ id, resume: z.literal(true) }),
+  z.strictObject({ id, reviewed: z.literal(true) })
+])
+export const calendarPreferencesSchema = z.union([
+  z.strictObject({ id, visible: z.boolean() }),
+  z.strictObject({ id, color: hexColor.nullable() })
+])
+export const calendarDefaultSchema = z.strictObject({ id: id.nullable() })
 
 export const icsAddSchema = z.object({
   url: z.string().trim().url().max(2000),

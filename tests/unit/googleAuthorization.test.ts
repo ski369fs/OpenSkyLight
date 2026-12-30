@@ -280,11 +280,13 @@ function legacyDatabase() {
 it('migrates schema 3, preserving a legacy binding, selection and dirty pending edits across disconnect', async () => {
   const old = legacyDatabase()
   old.exec("INSERT INTO google_accounts(id,email) VALUES('owner','owner@example.com');" +
-    "INSERT INTO calendars(id,provider,google_account_id,name) VALUES('cal','google','owner','Family');" +
+    "INSERT INTO calendars(id,provider,google_account_id,name,google_calendar_id) VALUES('cal','google','owner','Family','fixture');" +
     "INSERT INTO events(id,calendar_id,title,start_at,end_at,tz,dirty,created_at,updated_at) VALUES('e','cal','Test','2026-01-01','2026-01-02','UTC',1,'x','x')")
   old.close()
   boot()
   expect(await signIn()).toBe('owner')
+  expect(createEventService(db.db).getEvent('e')).toBeNull()
+  db.sqlite.exec("UPDATE calendars SET access_role='writer' WHERE id='cal'")
   expect(createEventService(db.db).getEvent('e')?.title).toBe('Test')
   auth.disconnect('owner')
   expect(createEventService(db.db).getEvent('e')).toBeNull()
@@ -299,7 +301,7 @@ it('migrates schema 3, preserving a legacy binding, selection and dirty pending 
 const deviceTz = () => 'Asia/Jerusalem'
 const pending = () => db.sqlite.prepare('SELECT id FROM events WHERE dirty=1 ORDER BY id').pluck().all()
 function bind(id: string, account: string) {
-  db.sqlite.prepare("INSERT INTO calendars(id,provider,google_account_id,google_calendar_id,name,sync_token) VALUES(?,'google',?,'shared','FamilyHub Test','cursor')").run(id, account)
+  db.sqlite.prepare("INSERT INTO calendars(id,provider,google_account_id,google_calendar_id,name,sync_token,access_role,allow_editing) VALUES(?,'google',?,'shared','FamilyHub Test','cursor','writer',1)").run(id, account)
 }
 function queue(id: string, operation: string, cal = 'a') {
   const stamp = '2026-12-25T08:00:00Z'
@@ -337,7 +339,8 @@ function pipeline(signal: () => AbortSignal, delay?: string) {
       const bearer = new Headers(init?.headers).get('authorization')
       used.push(bearer === 'Bearer synthetic-b' ? 'B' : bearer === 'Bearer synthetic-a' ? 'A' : 'unexpected')
       if (action === 'GET') return Response.json({ items: [], nextSyncToken: 'next' })
-      return Response.json({ id: 'synthetic-event', etag: 'updated' })
+      if (action === 'DELETE') return new Response(null, { status: 204 })
+      return Response.json({ id: action === 'PATCH' ? String(url).split('/').at(-1) : 'synthetic-event', etag: 'updated' })
     }
     return client
   } }
@@ -463,7 +466,7 @@ it.each(['active', 'hold'])('blocks OAuth, refresh and queued work across a %s r
   c = f.wire()
   expect(c.evaluate().phase).toBe(phase)
   const p = pipeline(c.signal)
-  await expect(p.google.listRemoteCalendars(owner)).rejects.toBeDefined()
+  expect(() => p.google.api(owner)).toThrow()
   await p.tick()
   vi.useFakeTimers()
   try {
@@ -545,9 +548,11 @@ it.each([false, true])('preserves schema 3 household, remote bindings and outbox
     UPDATE events SET recurring_event_id='master',original_start_at='2026-01-01' WHERE id='exception';
     INSERT INTO event_people VALUES('master','person');
   `)
+  const columns = (table: string) => (old.pragma('table_info(' + table + ')') as { name: string }[]).map(c => c.name).join(',')
+  const fields = ['calendars', 'events', 'people', 'event_people', 'settings', 'recipes', 'recipe_details'].map(columns)
   function snapshot(sql: Database.Database) {
     return ['calendars', 'events', 'people', 'event_people', 'settings', 'recipes', 'recipe_details']
-      .map(table => sql.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all())
+      .map((table, i) => sql.prepare('SELECT ' + fields[i] + ' FROM ' + table + ' ORDER BY rowid').all())
   }
   const before = snapshot(old)
   verifyDatabase(3, old)
@@ -556,7 +561,7 @@ it.each([false, true])('preserves schema 3 household, remote bindings and outbox
   copyFileSync(join(dir, 'synthetic.db'), backup)
   for (let i = 0; i < 2; i++) {
     boot()
-    verifyDatabase(4)
+    verifyDatabase(5)
     expect(snapshot(db.sqlite)).toEqual(before)
     expect(db.sqlite.prepare('SELECT id FROM google_accounts WHERE is_primary=1').pluck().all()).toEqual(multiple ? [] : ['owner'])
     if (i === 0) db.sqlite.close()
@@ -623,7 +628,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     expect(p.calls).toEqual([])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(expected)
-    verifyDatabase(4)
+    verifyDatabase(5)
     db.sqlite.close()
     if (scenario === 'tampered') copyFileSync(backup, restored)
     boot('restored.db')
@@ -632,11 +637,11 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     useKey('key')
     expect(auth.status().accounts[0].id).toBe(owner)
     const p = pipeline(() => controller.signal)
-    await p.google.listRemoteCalendars(owner)
+    await p.google.api(owner).calendarList.list({ showHidden: true })
     expect(p.calls).toEqual([owner + ':refresh', owner + ':GET'])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(original)
-    verifyDatabase(4)
+    verifyDatabase(5)
     if (!i) {
       db.sqlite.close()
       boot('restored.db')

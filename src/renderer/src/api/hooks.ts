@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { IpcContract } from '@shared/ipc/contract'
 import { ipcInvoke } from './client'
 import type {
   CalendarCreateInput,
@@ -103,13 +104,17 @@ export function useGoogleStatus() {
   return useQuery({ queryKey: ['googleStatus'], queryFn: () => ipcInvoke('google:getStatus', undefined) })
 }
 
-export function useRemoteCalendars(accountId: string | null) {
-  return useQuery({
-    queryKey: ['remoteCalendars', accountId],
-    queryFn: () => ipcInvoke('google:listRemoteCalendars', { accountId: accountId! }),
-    enabled: accountId !== null,
-    staleTime: 60_000
-  })
+export function useCatalog() {
+  return useQuery({ queryKey: ['catalog'], queryFn: () => ipcInvoke('google:catalog', undefined), refetchInterval: 30000 })
+}
+
+export function useCalendarPreferences() {
+  const keys = [['calendars'], ['catalog'], ['occurrences'], ['settings']]
+  return {
+    change: useInvalidatingMutation((input: IpcContract['calendars:preferences']['req']) =>
+      ipcInvoke('calendars:preferences', input), keys),
+    destination: useInvalidatingMutation((id: string | null) => ipcInvoke('calendars:default', { id }), keys)
+  }
 }
 
 export function useSyncStatus() {
@@ -121,7 +126,7 @@ export function useSyncStatus() {
 }
 
 export function useGoogleMutations() {
-  const calendarKeys = [['googleStatus'], ['remoteCalendars'], ['calendars'], ['occurrences'], ['syncStatus']]
+  const calendarKeys = [['googleStatus'], ['catalog'], ['calendars'], ['occurrences'], ['syncStatus']]
   return {
     confirm: useInvalidatingMutation(
       (input: { id: string; email: string; replace: boolean }) => ipcInvoke('google:confirm', input), calendarKeys),
@@ -129,17 +134,9 @@ export function useGoogleMutations() {
       (input: { accountId: string }) => ipcInvoke('google:disconnect', input),
       calendarKeys
     ),
-    setCalendarSelected: useInvalidatingMutation(
-      (input: {
-        accountId: string
-        googleCalendarId: string
-        name: string
-        color: string
-        readOnly: boolean
-        selected: boolean
-      }) => ipcInvoke('google:setCalendarSelected', input),
-      calendarKeys
-    )
+    refresh: useInvalidatingMutation(() => ipcInvoke('google:refresh', undefined), calendarKeys),
+    configure: useInvalidatingMutation((input: IpcContract['google:configure']['req']) =>
+      ipcInvoke('google:configure', input), calendarKeys)
   }
 }
 
@@ -326,7 +323,9 @@ export function usePushInvalidation(): void {
       const domain = (data as { domain?: string })?.domain
       if (domain === 'events') void queryClient.invalidateQueries({ queryKey: ['occurrences'] })
       else if (domain) void queryClient.invalidateQueries({ queryKey: [domain] })
-      if (domain === 'calendars') void queryClient.invalidateQueries({ queryKey: ['occurrences'] })
+      if (domain === 'calendars') {
+        for (const key of ['occurrences', 'catalog', 'event']) void queryClient.invalidateQueries({ queryKey: [key] })
+      }
       if (domain === 'chores') {
         // chore day views and star balances key off their own roots
         void queryClient.invalidateQueries({ queryKey: ['choresDay'] })

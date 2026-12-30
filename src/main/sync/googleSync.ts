@@ -7,18 +7,10 @@ import type { GoogleAuth } from './googleAuth'
 import { gItemToMapped, type GEventItem, type MappedEvent } from './googleMap'
 import { uuidv7 } from '@shared/uuid'
 import { isoUtc } from '@shared/dates'
+import { current } from '../services/calendarPolicy'
 import { notFound } from '../services/errors'
 
 type CalendarRow = typeof calendars.$inferSelect
-
-export interface RemoteCalendarInfo {
-  id: string
-  name: string
-  color: string
-  primary: boolean
-  readOnly: boolean
-  selected: boolean
-}
 
 export function httpStatus(err: unknown): number | null {
   const e = err as { status?: number; code?: number | string; response?: { status?: number } }
@@ -31,81 +23,20 @@ export function httpStatus(err: unknown): number | null {
 export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: () => string; signal?: () => AbortSignal }) {
   const { db, auth } = deps
 
-  function api(accountId: string): calendar_v3.Calendar {
+  function api(accountId: string, permitted?: () => boolean): calendar_v3.Calendar {
     deps.signal?.().throwIfAborted()
     // cast: @googleapis/calendar bundles its own google-auth-library typings,
     // which are structurally identical but nominally incompatible
-    const client = auth.getAuthedClient(accountId) as unknown as calendar_v3.Options['auth']
+    const client = auth.getAuthedClient(accountId, permitted) as unknown as calendar_v3.Options['auth']
     return createCalendarClient({ version: 'v3', auth: client })
-  }
-
-  async function listRemoteCalendars(accountId: string): Promise<RemoteCalendarInfo[]> {
-    const res = await api(accountId).calendarList.list({ maxResults: 250 }, { signal: deps.signal?.() })
-    const existing = db
-      .select()
-      .from(calendars)
-      .where(and(eq(calendars.googleAccountId, accountId), isNull(calendars.deletedAt)))
-      .all()
-    const selectedIds = new Set(existing.map((c) => c.googleCalendarId))
-    return (res.data.items ?? []).map((item) => ({
-      id: item.id!,
-      name: item.summaryOverride ?? item.summary ?? item.id!,
-      color: item.backgroundColor ?? '#0091FF',
-      primary: item.primary ?? false,
-      readOnly: !(item.accessRole === 'owner' || item.accessRole === 'writer'),
-      selected: selectedIds.has(item.id!)
-    }))
-  }
-
-  function setCalendarSelected(input: {
-    accountId: string
-    googleCalendarId: string
-    name: string
-    color: string
-    readOnly: boolean
-    selected: boolean
-  }): void {
-    const existing = db
-      .select()
-      .from(calendars)
-      .where(
-        and(
-          eq(calendars.googleAccountId, input.accountId),
-          eq(calendars.googleCalendarId, input.googleCalendarId),
-          isNull(calendars.deletedAt)
-        )
-      )
-      .all()
-    if (input.selected) {
-      if (existing.length > 0) return
-      db.insert(calendars)
-        .values({
-          id: uuidv7(),
-          provider: 'google',
-          googleAccountId: input.accountId,
-          googleCalendarId: input.googleCalendarId,
-          name: input.name,
-          color: input.color,
-          readOnly: input.readOnly,
-          visible: true
-        })
-        .run()
-    } else if (existing.length > 0) {
-      const now = isoUtc(DateTime.utc())
-      db.transaction((tx) => {
-        tx.update(events)
-          .set({ deletedAt: now })
-          .where(and(eq(events.calendarId, existing[0].id), isNull(events.deletedAt)))
-          .run()
-        tx.update(calendars).set({ deletedAt: now }).where(eq(calendars.id, existing[0].id)).run()
-      })
-    }
   }
 
   /** Pull changes for one Google calendar. Returns true if anything changed locally. */
   async function pullCalendar(cal: CalendarRow): Promise<boolean> {
     if (!cal.googleAccountId || !cal.googleCalendarId) throw notFound('Google calendar binding')
-    const client = api(cal.googleAccountId)
+    const permitted = () => current(db, cal) && !deps.signal?.().aborted
+    if (!permitted()) return false
+    const client = api(cal.googleAccountId, permitted)
     const fullSync = !cal.syncToken
 
     const items: GEventItem[] = []
@@ -124,13 +55,14 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
             ? { syncToken: cal.syncToken }
             : { timeMin: DateTime.utc().minus({ years: 1 }).toISO() })
         }, { signal })
+        if (!permitted()) return false
         items.push(...((res.data.items ?? []) as GEventItem[]))
         pageToken = res.data.nextPageToken ?? undefined
         if (res.data.nextSyncToken) nextSyncToken = res.data.nextSyncToken
       } while (pageToken)
     } catch (err) {
       if (httpStatus(err) === 410) {
-        if (deps.signal?.().aborted) return false
+        if (!permitted() || fullSync) return false
         // sync token expired — full resync
         db.update(calendars).set({ syncToken: null }).where(eq(calendars.id, cal.id)).run()
         return pullCalendar({ ...cal, syncToken: null })
@@ -153,7 +85,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
   /** Apply pulled items to the local store. Masters first, then exception instances. */
   function applyItems(cal: CalendarRow, items: GEventItem[], fullSync: boolean): boolean {
     if (items.length === 0 && !fullSync) return false
-    const deviceTz = deps.deviceTz()
+    const deviceTz = cal.googleZone ?? deps.deviceTz()
     const knownPeople = new Set(db.select({ id: people.id }).from(people).all().map((p) => p.id))
     let changed = false
 
@@ -168,29 +100,44 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
 
       const upsertOne = (m: MappedEvent, recurringLocalId: string | null): void => {
         seen.add(m.providerEventId)
-        const [existing] = tx
+        const [stored] = tx
           .select()
           .from(events)
           .where(and(eq(events.calendarId, cal.id), eq(events.providerEventId, m.providerEventId)))
           .all()
 
-        // Local unsynced edits win until the push path resolves them
-        if (existing?.dirty) return
-
-        if (m.status === 'cancelled' && !m.recurringProviderId) {
-          if (existing && !existing.deletedAt) {
-            const now = isoUtc(DateTime.utc())
-            tx.update(events).set({ deletedAt: now }).where(eq(events.id, existing.id)).run()
-            tx.update(events)
-              .set({ deletedAt: now })
-              .where(and(eq(events.recurringEventId, existing.id), isNull(events.deletedAt)))
-              .run()
-            changed = true
-          }
+        const slot = recurringLocalId && m.originalStartAt
+          ? tx.select().from(events).where(and(eq(events.calendarId, cal.id), eq(events.recurringEventId, recurringLocalId),
+            eq(events.originalStartAt, m.originalStartAt), isNull(events.deletedAt))).get() : undefined
+        const existing = stored ?? slot
+        if (existing?.blockedReason) return
+        if ((stored && (stored.recurringEventId !== recurringLocalId ||
+          (recurringLocalId && stored.originalStartAt !== m.originalStartAt))) ||
+          (slot?.providerEventId && slot.providerEventId !== m.providerEventId) || (slot && stored && slot.id !== stored.id)) {
+          for (const row of [slot, stored]) if (row) tx.update(events).set({ blockedReason: 'remote_instance_identity_conflict' })
+            .where(eq(events.id, row.id)).run()
+          changed = true
           return
         }
+        if (m.status === 'cancelled' && existing) {
+          const cancelled = [existing]
+          if (!recurringLocalId) cancelled.push(...tx.select().from(events).where(and(eq(events.calendarId, cal.id),
+            eq(events.recurringEventId, existing.id))).all())
+          for (const row of cancelled) {
+            if (row.blockedReason) continue
+            if (row.dirty) {
+              tx.update(events).set({ blockedReason: 'remote_series_cancelled' }).where(eq(events.id, row.id)).run()
+            } else if (!recurringLocalId) {
+              tx.update(events).set({ deletedAt: isoUtc(DateTime.utc()) }).where(eq(events.id, row.id)).run()
+            }
+          }
+          changed = true
+          if (!recurringLocalId || existing.dirty) return
+        }
+        if (existing?.dirty || (m.status === 'cancelled' && !recurringLocalId)) return
 
         const fields = {
+          googleColorId: m.colorId,
           title: m.title,
           description: m.description,
           location: m.location,
@@ -213,7 +160,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
 
         let localId: string
         if (existing) {
-          if (existing.etag && m.etag && existing.etag === m.etag && !existing.deletedAt) return
+          if (existing.etag && m.etag && existing.etag === m.etag && existing.status === m.status && existing.googleColorId === m.colorId && !existing.deletedAt) return
           tx.update(events).set(fields).where(eq(events.id, existing.id)).run()
           localId = existing.id
         } else {
@@ -243,7 +190,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
           .from(events)
           .where(and(eq(events.calendarId, cal.id), eq(events.providerEventId, m.recurringProviderId!)))
           .all()
-        if (!master) continue // master outside our window — orphan instance, skip
+        if (!master || master.deletedAt || master.blockedReason) continue // master outside our window — orphan instance, skip
         upsertOne(m, master.id)
       }
 
@@ -254,7 +201,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
           .from(events)
           .where(and(eq(events.calendarId, cal.id), isNull(events.deletedAt)))
           .all()
-          .filter((row) => row.providerEventId && !seen.has(row.providerEventId) && !row.dirty)
+          .filter((row) => row.providerEventId && !seen.has(row.providerEventId) && !row.dirty && !row.blockedReason)
         if (stale.length > 0) {
           tx.update(events)
             .set({ deletedAt: isoUtc(DateTime.utc()) })
@@ -267,7 +214,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
     return changed
   }
 
-  return { listRemoteCalendars, setCalendarSelected, pullCalendar, api }
+  return { pullCalendar, api }
 }
 
 export type GoogleSync = ReturnType<typeof createGoogleSync>

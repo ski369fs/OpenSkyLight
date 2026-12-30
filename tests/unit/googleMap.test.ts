@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   gItemToMapped,
   gTimeToInstant,
-  instanceProviderId,
   parseGoogleRecurrence,
   rowToGResource
 } from '../../src/main/sync/googleMap'
@@ -36,15 +35,6 @@ describe('parseGoogleRecurrence', () => {
     const r = parseGoogleRecurrence(['RRULE:FREQ=DAILY', 'EXDATE:20260615T140000Z', 'EXDATE;VALUE=DATE:20260620'], CHI)
     expect(r.exdates).toContain('2026-06-15T14:00:00Z')
     expect(r.exdates).toContain('2026-06-20T05:00:00Z')
-  })
-})
-
-describe('instanceProviderId', () => {
-  it('formats timed instances with a UTC basic stamp', () => {
-    expect(instanceProviderId('abc123', '2026-06-15T14:00:00Z', false)).toBe('abc123_20260615T140000Z')
-  })
-  it('formats all-day instances with a date stamp', () => {
-    expect(instanceProviderId('abc123', '2026-06-15T05:00:00Z', true)).toBe('abc123_20260615')
   })
 })
 

@@ -146,7 +146,7 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService,
     db.update(googleAccounts).set({ lastRefreshError: message }).where(eq(googleAccounts.id, accountId)).run()
   }
 
-  function getAuthedClient(accountId: string) {
+  function getAuthedClient(accountId: string, permitted = () => true) {
     guard()
     const account = primary()
     if (!account || account.id !== accountId) throw notFound('Google account')
@@ -164,7 +164,7 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService,
     const lease = AbortSignal.any([signal(), session.signal])
     const valid = () => {
       const current = primary()
-      return !lease.aborted && current?.id === accountId && current.lastRefreshError !== expired
+      return !lease.aborted && permitted() && current?.id === accountId && current.lastRefreshError !== expired
     }
     const client = oauthClient(creds, lease, valid, () => markAuthError(accountId, expired))
     client.setCredentials({ refresh_token: refresh })

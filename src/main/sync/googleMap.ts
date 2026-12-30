@@ -13,6 +13,7 @@ export interface GTime {
 }
 
 export interface GEventItem {
+  colorId?: string | null
   id?: string | null
   status?: string | null
   etag?: string | null
@@ -80,14 +81,8 @@ export function parseGoogleRecurrence(
   return { rrule, exdates, rdates }
 }
 
-/** Google's id for a single instance of a recurring event. */
-export function instanceProviderId(masterProviderId: string, originalStartAtIso: string, allDay: boolean): string {
-  const dt = DateTime.fromISO(originalStartAtIso, { zone: 'utc' })
-  const stamp = allDay ? dt.toFormat('yyyyMMdd') : dt.toFormat("yyyyMMdd'T'HHmmss'Z'")
-  return `${masterProviderId}_${stamp}`
-}
-
 export interface MappedEvent {
+  colorId: string | null
   providerEventId: string
   etag: string | null
   icalUid: string | null
@@ -123,6 +118,7 @@ export function gItemToMapped(item: GEventItem, deviceTz: string): MappedEvent |
   const originalStart = item.originalStartTime ? gTimeToInstant(item.originalStartTime, deviceTz).iso : null
 
   return {
+    colorId: item.colorId ?? null,
     providerEventId: item.id,
     etag: item.etag ?? null,
     icalUid: item.iCalUID ?? null,

@@ -33,7 +33,7 @@ export function AgendaPage() {
               .get(day)!
               .sort((a, b) => a.start.localeCompare(b.start))
               .map((occ) => (
-                <div key={occ.key} className="flex items-center gap-3 border-b border-line/60 py-2 last:border-0">
+                <div key={occ.key} style={occ.calendarColor ? { borderLeft: '5px solid ' + occ.calendarColor, paddingLeft: 10 } : undefined} className="flex items-center gap-3 border-b border-line/60 py-2 last:border-0">
                   <span className="w-16 shrink-0 text-sm font-extrabold text-ink-faint">
                     {occ.allDay ? 'All day' : DateTime.fromISO(occ.start).toFormat('h:mm a').toLowerCase()}
                   </span>

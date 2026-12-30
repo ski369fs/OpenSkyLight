@@ -20,7 +20,8 @@ try {
   const credentials = { clientId: 'synthetic-client', clientSecret: 'synthetic-secret' }
   assert.ok((await ipc('settings:set', { patch: { companion: { enabled: true, port } } })).ok)
   await page.waitForFunction(async () => (await window.osl.invoke('companion:getStatus')).data.running)
-  assert.equal((await ipc('google:connect', credentials)).error.code, 'LOCKED')
+  assert.ok((await ipc('google:connect', credentials)).ok)
+  assert.ok((await ipc('google:cancel')).ok)
   assert.ok((await ipc('auth:setPin', { pin: '7654' })).ok)
   await page.getByLabel('Settings').click()
   await page.getByRole('button', { name: 'Calendars', exact: true }).click()

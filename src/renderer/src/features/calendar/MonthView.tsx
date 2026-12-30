@@ -63,7 +63,7 @@ export function MonthView() {
                       className="truncate rounded-md px-1.5 py-0.5 text-xs font-bold"
                       style={
                         occ.allDay
-                          ? { backgroundColor: color, color: textOn(color) }
+                          ? { backgroundColor: color, color: occ.foreground ?? textOn(color) }
                           : { backgroundColor: 'transparent', color: 'var(--color-ink)', borderLeft: `3px solid ${color}` }
                       }
                     >

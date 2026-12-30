@@ -74,7 +74,9 @@ const PARENT_GATED: Set<IpcChannel> = new Set([
   'google:cancel',
   'google:connect',
   'google:disconnect',
-  'google:setCalendarSelected',
+  'google:configure',
+  'google:catalog',
+  'google:refresh',
   'ics:add',
   'calendars:create',
   'calendars:update',
@@ -111,7 +113,9 @@ const MUTATION_DOMAINS: Partial<Record<IpcChannel, MutationDomain>> = {
   'events:delete': 'events',
   'google:confirm': 'calendars',
   'google:disconnect': 'calendars',
-  'google:setCalendarSelected': 'calendars',
+  'google:configure': 'calendars',
+  'calendars:preferences': 'calendars',
+  'calendars:default': 'settings',
   'ics:add': 'calendars',
   'lists:create': 'lists',
   'lists:update': 'lists',
@@ -148,8 +152,7 @@ const duringObservance = new Set<IpcChannel>([
 /**
  * Run one request through the full pipeline: gate → validate → handler →
  * change broadcast → envelope. Shared by ipcMain (gate: 'pin') and the
- * companion HTTP server (gate: 'none' — its bearer token IS the parent
- * credential, since issuing it required the PIN).
+ * companion HTTP server (gate: 'none' — limited to the companion allowlist).
  */
 export async function dispatch<K extends IpcChannel>(
   services: Services,
@@ -158,6 +161,10 @@ export async function dispatch<K extends IpcChannel>(
   payload: unknown,
   opts: { gate: 'pin' | 'none' }
 ): Promise<IpcResult<IpcContract[K]['res']>> {
+  if (opts.gate === 'none' && (channel.startsWith('google:') || channel.startsWith('calendars:') ||
+      (channel.startsWith('events:') && channel !== 'events:getOccurrences'))) {
+    return { ok: false, error: { code: 'NOT_FOUND', message: 'Unknown channel' } }
+  }
   const entry = table.get(channel)
   if (!entry) return { ok: false, error: { code: 'NOT_FOUND', message: 'Unknown channel' } }
   try {
@@ -275,9 +282,6 @@ export function buildChannelTable(services: Services): ChannelTable {
 
   const google = services.googleAuth
   function requireGoogleOwner() {
-    if (google.status().web && !services.auth.pinSet()) {
-      throw new AppError('LOCKED', 'Set a parent PIN before administering Google sign-in on this shared display.')
-    }
     services.auth.assertUnlocked()
   }
   const transaction = z.object({ id: z.string().length(43) })
@@ -294,21 +298,21 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('google:confirm', transaction.extend({ email: z.string().min(1), replace: z.boolean() }), req => {
     requireGoogleOwner()
     google.confirm(req.id, req.email, req.replace)
-    services.syncManager.syncNow()
+    void services.syncManager.refreshCalendars(true).catch(() => console.warn('[google] calendar refresh failed'))
   })
   handle('google:cancel', null, () => google.cancel())
   handle('google:disconnect', s.accountIdSchema, req => {
     requireGoogleOwner()
     google.disconnect(req.accountId)
   })
-  handle('google:listRemoteCalendars', s.accountIdSchema, (req) =>
-    services.googleSync.listRemoteCalendars(req.accountId)
-  )
-  handle('google:setCalendarSelected', s.googleCalendarSelectSchema, (req) => {
-    if (google.status().accounts[0]?.id !== req.accountId) throw new AppError('LOCKED', 'Inactive Google account')
-    services.googleSync.setCalendarSelected(req)
-    if (req.selected) services.syncManager.syncNow()
+  handle('google:catalog', null, () => services.calendars.manage())
+  handle('google:refresh', null, () => services.syncManager.refreshCalendars())
+  handle('google:configure', s.googleManagementSchema, req => {
+    services.calendars.configure(req)
+    if ('enabled' in req && req.enabled || 'resume' in req) services.syncManager.syncNow()
   })
+  handle('calendars:preferences', s.calendarPreferencesSchema, req => services.calendars.preferences(req))
+  handle('calendars:default', s.calendarDefaultSchema, req => services.calendars.setDefault(req.id))
 
   handle('ics:add', s.icsAddSchema, (req) => {
     const row = services.icsSync.addFeed(req)

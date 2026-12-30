@@ -24,7 +24,26 @@ export interface PersonUpdateInput {
 
 export type CalendarProvider = 'local' | 'google' | 'ics'
 
+export interface ManagedCalendar extends CalendarDto {
+  enabled: boolean
+  allowEditing: boolean
+  accessRole: string | null
+  googleHidden: boolean
+  available: boolean
+  isNew: boolean
+  quarantined: boolean
+  writesPaused: boolean
+  pending: number
+  conflicts: number
+  resumable: number
+  metadataAt: string | null
+  lastSyncedAt: string | null
+  syncError: string | null
+}
 export interface CalendarDto {
+  primary?: boolean
+  override?: string | null
+  foreground?: string
   id: string
   provider: CalendarProvider
   name: string
@@ -82,6 +101,8 @@ export interface EventDto {
 }
 
 export interface OccurrenceDto {
+  calendarColor?: string
+  foreground?: string
   /** Unique per occurrence: `${eventId}|${occurrenceStart}` */
   key: string
   /** Row that holds this occurrence's data (exception row id if overridden) */
@@ -291,6 +312,7 @@ export interface RedemptionDto {
 import { shabbatDefaults, type ShabbatConfig } from '../shabbat'
 
 export interface AppSettings {
+  defaultCalendarId: string | null
   shabbat: ShabbatConfig
   /** 0 = Sunday, 1 = Monday */
   weekStartsOn: 0 | 1
@@ -313,6 +335,7 @@ export interface AppSettings {
 import { DEFAULT_HOME_LAYOUT } from '../home'
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  defaultCalendarId: null,
   shabbat: shabbatDefaults,
   weekStartsOn: 0,
   defaultView: 'home',

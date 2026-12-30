@@ -1,3 +1,4 @@
+import { CalendarFilters } from '../calendar/CalendarControls'
 import { useRecipes } from '../recipes/Recipes'
 import { useEffect, useState } from 'react'
 import { DateTime } from 'luxon'
@@ -76,6 +77,7 @@ export function Header() {
       </button>
 
       <WeatherButton />
+      {['day','week','month','agenda'].includes(view) && <CalendarFilters />}
 
       <div className="flex-1" />
 

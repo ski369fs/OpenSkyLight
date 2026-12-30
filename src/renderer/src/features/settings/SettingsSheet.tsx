@@ -1,3 +1,4 @@
+import { CalendarManager } from '../calendar/CalendarControls'
 import { GoogleConnection } from './GoogleConnection'
 import { useEffect, useState } from 'react'
 import type { CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RewardDto } from '@shared/types'
@@ -22,7 +23,6 @@ import {
   useIcsMutations,
   usePeople,
   usePeopleMutations,
-  useRemoteCalendars,
   useSettings,
   useSettingsMutation,
   useSyncNow,
@@ -264,9 +264,7 @@ function PlaintextSecretsNotice() {
 function GoogleSection() {
   const { data: status } = useGoogleStatus()
   const google = useGoogleMutations()
-  const [expandedAccount, setExpandedAccount] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
-  const { data: remoteCals = [], isLoading: remoteLoading } = useRemoteCalendars(expandedAccount)
   if (!status) return null
 
   return (
@@ -284,47 +282,13 @@ function GoogleSection() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setExpandedAccount(expandedAccount === account.id ? null : account.id)}
-                  className="pressable rounded-full border-2 border-line bg-card px-4 py-1.5 text-sm font-bold text-ink-soft"
-                >
-                  {expandedAccount === account.id ? 'Hide calendars' : 'Choose calendars'}
-                </button>
-                <button
-                  type="button"
                   onClick={() => setRemoving(account.id)}
                   className="pressable rounded-full border-2 border-ember-soft px-4 py-1.5 text-sm font-bold text-ember-deep"
                 >
                   Disconnect
                 </button>
               </div>
-              {expandedAccount === account.id && (
-                <div className="mt-3 flex flex-col gap-2">
-                  {remoteLoading && <p className="text-sm font-bold text-ink-faint">Loading calendars…</p>}
-                  {remoteCals.map((rc) => (
-                    <div key={rc.id} className="flex items-center gap-3 rounded-xl bg-card px-3 py-2">
-                      <span className="h-5 w-5 rounded-full" style={{ backgroundColor: rc.color }} />
-                      <span className="min-w-0 flex-1 truncate text-base font-bold">
-                        {rc.name}
-                        {rc.readOnly && <span className="ml-2 text-xs font-extrabold text-ink-faint">READ-ONLY</span>}
-                      </span>
-                      <Toggle
-                        checked={rc.selected}
-                        onChange={(selected) =>
-                          google.setCalendarSelected.mutate({
-                            accountId: account.id,
-                            googleCalendarId: rc.id,
-                            name: rc.name,
-                            color: rc.color,
-                            readOnly: rc.readOnly,
-                            selected
-                          })
-                        }
-                        label={`Sync ${rc.name}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
+              <CalendarManager />
             </div>
           ))}
         <Dialog open={!!removing} title="Disconnect Google?" onClose={() => setRemoving(null)}>
@@ -332,7 +296,6 @@ function GoogleSection() {
           <BigButton variant="danger" onClick={() => {
             if (removing) google.disconnect.mutate({ accountId: removing })
             setRemoving(null)
-            setExpandedAccount(null)
           }}>Confirm disconnect</BigButton>
         </Dialog>
       </div>
@@ -400,7 +363,7 @@ function CalendarsTab() {
   const [editing, setEditing] = useState<CalendarDto | 'new' | null>(null)
   const [name, setName] = useState('')
   const [color, setColor] = useState<string>(PERSON_COLORS[5])
-  const manageable = calendars.filter((c) => c.provider !== 'ics')
+  const manageable = calendars.filter((c) => c.provider === 'local')
 
   const openEditor = (c: CalendarDto | 'new'): void => {
     setEditing(c)
@@ -895,7 +858,7 @@ function ParentalLockSection() {
       <div className="flex flex-col gap-3 rounded-2xl bg-paper-deep/50 p-4">
         <p className="text-base font-semibold text-ink-soft">
           {auth.pinSet
-            ? 'A PIN is required to open settings and manage calendars, people, and sync.'
+            ? 'Your PIN protects settings, accounts, sync and editing permissions.'
             : 'Set a PIN so kids can use the calendar but not change settings.'}
         </p>
         <div className="flex gap-3">

@@ -36,6 +36,7 @@ import { createRssService } from './services/rssService'
 import { createCameraService } from './services/cameraService'
 import { createBirdNetService } from './services/birdnetService'
 import { createGoogleAuth } from './sync/googleAuth'
+import { createDiscovery } from './sync/googleDiscovery'
 import { createGoogleSync } from './sync/googleSync'
 import { createOutboxWorker } from './sync/outboxWorker'
 import { createIcsSync } from './sync/icsSync'
@@ -139,6 +140,7 @@ if (!gotLock) {
     })
     const icsSync = createIcsSync({ db, deviceTz, signal: observance.signal })
     const syncManager = createSyncManager({
+      discovery: createDiscovery(db, googleAuth, googleSync, observance.signal),
       paused,
       db,
       auth: googleAuth,

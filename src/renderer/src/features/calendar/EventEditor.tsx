@@ -77,10 +77,13 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
   const initial: FormState | null = useMemo(() => {
     if (editor.mode === 'create') {
-      if (writableCalendars.length === 0) return null
+      if (!settings) return null
+      const preferred = settings.defaultCalendarId
+        ? writableCalendars.find(c => c.id === settings.defaultCalendarId)
+        : writableCalendars.find(c => c.primary) ?? writableCalendars.find(c => c.provider === 'google') ?? writableCalendars[0]
       return {
         title: '',
-        calendarId: writableCalendars[0].id,
+        calendarId: preferred?.id ?? '',
         personIds: [],
         allDay: false,
         date: editor.date,
@@ -94,7 +97,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
     if (!detail) return null
     return occurrenceToForm(occ!, detail.location ?? '', occ!.eventId === occ!.masterId ? detail.recurrence : null)
     // For exception rows the recurrence lives on the master; editing one occurrence never edits the rule.
-  }, [editor, detail, occ, writableCalendars])
+  }, [editor, detail, occ, writableCalendars, settings])
 
   const [form, setForm] = useState<FormState | null>(null)
   const [scopeAsk, setScopeAsk] = useState<'save' | 'delete' | null>(null)
@@ -108,7 +111,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
   const isRecurringSeries = occ?.isRecurring ?? false
   const recurrenceChanged = JSON.stringify(state.recurrence) !== JSON.stringify(initial?.recurrence ?? null)
-  const valid = state.title.trim().length > 0 && (state.allDay || state.endMin > state.startMin)
+  const valid = writableCalendars.some(c => c.id === state.calendarId) && state.title.trim().length > 0 && (state.allDay || state.endMin > state.startMin)
 
   const buildChanges = (): EventPatch => {
     const changes: EventPatch = {}
@@ -359,9 +362,12 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
         <OskInput value={state.location} onChange={(location) => patch({ location })} placeholder="Location (optional)" />
 
-        {writableCalendars.length > 1 && (
+        {editor.mode === 'create' && (
           <div>
-            <FieldLabel>Calendar</FieldLabel>
+            <FieldLabel>Save to calendar</FieldLabel>
+            {!writableCalendars.some(c => c.id === state.calendarId) && <p className="mb-2 font-bold text-ember-deep">
+              {writableCalendars.length ? 'Default unavailable. Choose another calendar.' : 'No writable calendar available.'}
+            </p>}
             <div className="flex flex-wrap gap-2">
               {writableCalendars.map((c) => {
                 const on = state.calendarId === c.id
@@ -369,7 +375,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
                   <button
                     key={c.id}
                     type="button"
-                    disabled={editor.mode === 'edit'}
+
                     onClick={() => patch({ calendarId: c.id })}
                     className={`pressable flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-base font-bold disabled:opacity-50 ${
                       on ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink-soft'

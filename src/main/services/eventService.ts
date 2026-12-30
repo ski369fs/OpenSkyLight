@@ -1,4 +1,4 @@
-import { currentBinding } from './calendarBinding'
+import { activeCalendar, editable, paint, palette } from './calendarPolicy'
 import { and, eq, inArray, isNull, lt } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars, eventPeople, events } from '../db/schema'
@@ -66,19 +66,22 @@ export function createEventService(db: AppDb) {
 
   function getRow(id: string): EventRow {
     const [row] = db.select().from(events).where(and(eq(events.id, id), isNull(events.deletedAt))).all()
-    if (!row) throw notFound('Event')
+    if (!row || row.blockedReason || row.status === 'cancelled') throw notFound('Event')
     return row
   }
 
   function getCalendarOrThrow(id: string) {
-    const [cal] = db.select().from(calendars).where(and(currentBinding, eq(calendars.id, id), isNull(calendars.deletedAt))).all()
+    const [cal] = db.select().from(calendars).where(and(activeCalendar, eq(calendars.id, id), isNull(calendars.deletedAt))).all()
     if (!cal) throw notFound('Calendar')
     return cal
   }
 
   function assertWritable(row: EventRow): void {
     const cal = getCalendarOrThrow(row.calendarId)
-    if (cal.readOnly) throw invalid('This calendar is read-only')
+    if (!editable(cal)) throw invalid('This calendar is read-only')
+    if (db.select().from(events).where(eq(events.recurringEventId, row.id)).all().some(e => e.blockedReason)) {
+      throw invalid('This series has a preserved change awaiting review')
+    }
   }
 
   function peopleFor(eventIds: string[]): Map<string, string[]> {
@@ -147,7 +150,7 @@ export function createEventService(db: AppDb) {
       recurringEventId: row.recurringEventId,
       originalStartAt: row.originalStartAt,
       status: row.status,
-      readOnly: cal.readOnly,
+      readOnly: !editable(cal),
       personIds
     }
   }
@@ -167,18 +170,19 @@ export function createEventService(db: AppDb) {
     const cals = db
       .select()
       .from(calendars)
-      .where(and(currentBinding, isNull(calendars.deletedAt), eq(calendars.visible, true)))
+      .where(and(activeCalendar, isNull(calendars.deletedAt), eq(calendars.visible, true)))
       .all()
     if (cals.length === 0) return []
     const calIds = cals.map((c) => c.id)
-    const readOnlyByCal = new Map(cals.map((c) => [c.id, c.readOnly]))
+    const byId = new Map(cals.map(c => [c.id, c]))
+    const colors = palette(db)
 
     const masters = db
       .select()
       .from(events)
       .where(
         and(
-          inArray(events.calendarId, calIds),
+          inArray(events.calendarId, calIds), isNull(events.blockedReason),
           isNull(events.deletedAt),
           isNull(events.recurringEventId),
           eq(events.status, 'confirmed'),
@@ -195,7 +199,7 @@ export function createEventService(db: AppDb) {
         ? db
             .select()
             .from(events)
-            .where(and(inArray(events.recurringEventId, recurringIds), isNull(events.deletedAt)))
+            .where(and(inArray(events.recurringEventId, recurringIds), inArray(events.calendarId, calIds), isNull(events.deletedAt)))
             .all()
         : []
     const exceptionsByMaster = new Map<string, EventRow[]>()
@@ -215,6 +219,9 @@ export function createEventService(db: AppDb) {
       const expanded = expandOccurrences(asMasterLike(master), exceptions, windowStart, windowEnd)
       for (const occ of expanded) {
         const row = rowById.get(occ.eventId)!
+        if (row.blockedReason || row.calendarId !== master.calendarId) continue
+        const c = byId.get(row.calendarId)!
+        const rgb = paint(c, colors[row.googleColorId ?? master.googleColorId ?? ''])
         const personIds =
           peopleMap.get(occ.eventId) ?? (occ.isException ? (peopleMap.get(occ.masterId) ?? []) : [])
         out.push({
@@ -228,7 +235,8 @@ export function createEventService(db: AppDb) {
           end: occ.end,
           allDay: row.allDay,
           isRecurring: master.rrule !== null,
-          readOnly: readOnlyByCal.get(row.calendarId) ?? false,
+          readOnly: !editable(c),
+          ...(c.provider === 'google' ? { calendarColor: rgb.background, foreground: rgb.foreground } : {}),
           occurrenceStart: occ.occurrenceStart,
           personIds
         })
@@ -253,7 +261,7 @@ export function createEventService(db: AppDb) {
 
   function create(input: EventCreateInput): EventDto {
     const cal = getCalendarOrThrow(input.calendarId)
-    if (cal.readOnly) throw invalid('This calendar is read-only')
+    if (!editable(cal)) throw invalid('This calendar is read-only')
     const { startAt, endAt } = normalizeCreateTimes(input)
     const id = uuidv7()
     const ts = now()
@@ -476,6 +484,21 @@ export function createEventService(db: AppDb) {
     assertWritable(row)
     const ts = now()
 
+    const cal = getCalendarOrThrow(row.calendarId)
+    if (cal.provider === 'google' && (row.recurringEventId || (row.rrule && input.scope === 'this'))) {
+      db.transaction(tx => {
+        let target = row
+        if (!row.recurringEventId) {
+          if (!input.occurrenceStart) throw invalid('Missing occurrence')
+          const original = norm(input.occurrenceStart)
+          upsertException(row, original, {})
+          target = tx.select().from(events).where(and(eq(events.recurringEventId, row.id),
+            eq(events.originalStartAt, original), isNull(events.deletedAt))).get()!
+        }
+        tx.update(events).set({ status: 'cancelled', dirty: true, updatedAt: ts }).where(eq(events.id, target.id)).run()
+      })
+      return
+    }
     if (row.recurringEventId) {
       // Deleting an exception instance removes that occurrence entirely
       db.transaction((tx) => {

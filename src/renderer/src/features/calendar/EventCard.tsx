@@ -44,7 +44,7 @@ export function EventCard({
         className={`pressable flex w-full items-center gap-2 rounded-xl px-3 text-left font-bold shadow-card ${
           size === 'lg' ? 'min-h-14 text-lg' : 'min-h-11 text-[15px]'
         }`}
-        style={{ backgroundColor: color, color: textOn(color) }}
+        style={{ backgroundColor: color, color: occ.foreground ?? textOn(color) }}
       >
         <span className="truncate">{occ.title}</span>
         {occ.isRecurring && <RepeatIcon size={14} className="shrink-0 opacity-70" />}
@@ -61,7 +61,7 @@ export function EventCard({
       style={{ borderLeft: `5px solid ${color}` }}
     >
       <div className="flex items-center gap-1.5">
-        <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color }}>
+        <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color: occ.calendarColor ? 'var(--color-ink)' : color }}>
           {formatTime(occ.start, timeFormat)}
         </span>
         {occ.isRecurring && <RepeatIcon size={13} className="shrink-0 text-ink-faint" />}

@@ -2,6 +2,7 @@ import type {
   AppSettings,
   CalendarCreateInput,
   CalendarDto,
+  ManagedCalendar,
   CalendarUpdateInput,
   ChoreCreateInput,
   ChoreDto,
@@ -84,21 +85,11 @@ export type IpcContract = {
   'google:confirm': { req: { id: string; email: string; replace: boolean }; res: void }
   'google:cancel': { req: void; res: void }
   'google:disconnect': { req: { accountId: string }; res: void }
-  'google:listRemoteCalendars': {
-    req: { accountId: string }
-    res: { id: string; name: string; color: string; primary: boolean; readOnly: boolean; selected: boolean }[]
-  }
-  'google:setCalendarSelected': {
-    req: {
-      accountId: string
-      googleCalendarId: string
-      name: string
-      color: string
-      readOnly: boolean
-      selected: boolean
-    }
-    res: void
-  }
+  'google:catalog': { req: void; res: ManagedCalendar[] }
+  'google:refresh': { req: void; res: void }
+  'google:configure': { req: { id: string; enabled?: boolean; allowEditing?: boolean; reviewed?: true; resume?: true }; res: void }
+  'calendars:preferences': { req: { id: string; visible?: boolean; color?: string | null }; res: void }
+  'calendars:default': { req: { id: string | null }; res: void }
 
   'ics:add': { req: { url: string; name: string; color: string }; res: CalendarDto }
 

@@ -250,6 +250,44 @@ const MIGRATIONS: string[] = [
   UPDATE google_accounts SET is_primary = 1 WHERE (SELECT count(*) FROM google_accounts) = 1;
   CREATE UNIQUE INDEX google_subject ON google_accounts(subject);
   CREATE UNIQUE INDEX google_primary ON google_accounts(is_primary) WHERE is_primary = 1;
+  `,
+  // 005 — Account-scoped catalog. Preserve ambiguous records for review.
+  `
+  ALTER TABLE calendars ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE calendars ADD COLUMN allow_editing INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN access_role TEXT;
+  ALTER TABLE calendars ADD COLUMN google_bg TEXT;
+  ALTER TABLE calendars ADD COLUMN google_fg TEXT;
+  ALTER TABLE calendars ADD COLUMN google_zone TEXT;
+  ALTER TABLE calendars ADD COLUMN google_hidden INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN google_primary INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN color_override TEXT;
+  ALTER TABLE calendars ADD COLUMN legacy_color INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN metadata_at TEXT;
+  ALTER TABLE calendars ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN quarantined INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN writes_paused INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calendars ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE events ADD COLUMN blocked_reason TEXT;
+  ALTER TABLE events ADD COLUMN google_color_id TEXT;
+  UPDATE calendars SET allow_editing=1-read_only, legacy_color=1 WHERE provider='google';
+  UPDATE calendars SET quarantined=1 WHERE provider='google' AND deleted_at IS NULL AND
+    (google_account_id IS NULL OR coalesce(google_calendar_id,'')='' OR
+    (google_account_id,google_calendar_id) IN (SELECT google_account_id,google_calendar_id FROM calendars
+      WHERE provider='google' AND deleted_at IS NULL GROUP BY google_account_id,google_calendar_id HAVING count(*)>1));
+  UPDATE events SET blocked_reason='remote_instance_identity_conflict'
+    WHERE calendar_id IN (SELECT id FROM calendars WHERE provider='google') AND (
+      (calendar_id,provider_event_id) IN (SELECT calendar_id,provider_event_id FROM events
+        WHERE provider_event_id IS NOT NULL GROUP BY calendar_id,provider_event_id HAVING count(*)>1)
+      OR (original_start_at IS NOT NULL AND recurring_event_id IS NULL)
+      OR (recurring_event_id IS NOT NULL AND (
+        original_start_at IS NULL OR julianday(original_start_at) IS NULL OR
+        NOT EXISTS(SELECT 1 FROM events m WHERE m.id=events.recurring_event_id AND m.calendar_id=events.calendar_id
+          AND m.recurring_event_id IS NULL AND m.deleted_at IS NULL) OR
+        (calendar_id,recurring_event_id,julianday(original_start_at)) IN (
+          SELECT calendar_id,recurring_event_id,julianday(original_start_at) FROM events WHERE recurring_event_id IS NOT NULL
+          GROUP BY calendar_id,recurring_event_id,julianday(original_start_at) HAVING count(*)>1)
+      )));
   `
 ]
 
