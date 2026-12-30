@@ -40,6 +40,7 @@ const MIME: Record<string, string> = {
 }
 
 export interface CompanionServerDeps {
+  googleOAuth?: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   settings: Pick<SettingsService, 'getAll'>
   tokens: CompanionTokens
   paused?: () => boolean
@@ -233,6 +234,11 @@ export function createCompanionServer(deps: CompanionServerDeps) {
 
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? '/'
+    if (url.startsWith('/oauth/google/')) {
+      if (!deps.googleOAuth || deps.paused?.()) return sendJson(res, 403, { ok: false })
+      void deps.googleOAuth(req, res).catch(() => res.destroy())
+      return
+    }
     if (url === '/api/pair') {
       void handlePair(req, res).catch(() => sendJson(res, 503, { ok: false }))
       return

@@ -1,3 +1,4 @@
+import { GoogleConnection } from './GoogleConnection'
 import { useEffect, useState } from 'react'
 import type { CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RewardDto } from '@shared/types'
 import { PERSON_COLORS } from '@shared/types'
@@ -255,8 +256,7 @@ function PlaintextSecretsNotice() {
   if (!info?.plaintextSecrets) return null
   return (
     <p className="rounded-2xl border-2 border-ember-soft bg-paper-deep/50 px-4 py-3 text-sm font-bold text-ember-deep">
-      No system keyring found, so Google sign-ins and camera passwords are saved unencrypted on this device. Anyone
-      with access to this computer's files could read them.
+      No system keyring found. Camera passwords and older Google credentials may be unprotected. New Google sign-ins require secure storage.
     </p>
   )
 }
@@ -264,39 +264,17 @@ function PlaintextSecretsNotice() {
 function GoogleSection() {
   const { data: status } = useGoogleStatus()
   const google = useGoogleMutations()
-  const [clientId, setClientId] = useState('')
-  const [clientSecret, setClientSecret] = useState('')
   const [expandedAccount, setExpandedAccount] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
   const { data: remoteCals = [], isLoading: remoteLoading } = useRemoteCalendars(expandedAccount)
-
   if (!status) return null
-
-  const saveAndConnect = (): void => {
-    google.setCredentials.mutate(
-      { clientId, clientSecret },
-      { onSuccess: () => google.connect.mutate(undefined) }
-    )
-  }
 
   return (
     <div>
       <FieldLabel>Google Calendar</FieldLabel>
-      {!status.configured ? (
-        <div className="flex flex-col gap-3 rounded-2xl bg-paper-deep/50 p-4">
-          {status.notice && <p className="text-base font-bold text-ember-deep">{status.notice}</p>}
-          <p className="text-base font-semibold text-ink-soft">
-            Two-way sync uses your own (free) Google Cloud project. Create a{' '}
-            <span className="font-extrabold">Desktop app</span> OAuth client in the Google Cloud console, enable the
-            Calendar API, and paste the credentials here.
-          </p>
-          <OskInput value={clientId} onChange={setClientId} placeholder="OAuth client ID" />
-          <OskInput value={clientSecret} onChange={setClientSecret} placeholder="OAuth client secret" />
-          <BigButton onClick={saveAndConnect} disabled={clientId.trim().length < 10 || clientSecret.trim().length < 5}>
-            {google.connect.isPending ? 'Waiting for browser sign-in…' : 'Save & connect Google'}
-          </BigButton>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3">
+        {status.notice && <p className="text-base font-bold text-ember-deep">{status.notice}</p>}
+        <GoogleConnection web={status.web} configured={status.configured} current={status.accounts[0]?.email} />
           {status.accounts.map((account) => (
             <div key={account.id} className="rounded-2xl bg-paper-deep/50 p-3">
               <div className="flex items-center gap-3">
@@ -313,7 +291,7 @@ function GoogleSection() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => google.disconnect.mutate({ accountId: account.id })}
+                  onClick={() => setRemoving(account.id)}
                   className="pressable rounded-full border-2 border-ember-soft px-4 py-1.5 text-sm font-bold text-ember-deep"
                 >
                   Disconnect
@@ -349,11 +327,15 @@ function GoogleSection() {
               )}
             </div>
           ))}
-          <BigButton variant="ghost" onClick={() => google.connect.mutate(undefined)} disabled={google.connect.isPending}>
-            {google.connect.isPending ? 'Waiting for browser sign-in…' : 'Add Google account'}
-          </BigButton>
-        </div>
-      )}
+        <Dialog open={!!removing} title="Disconnect Google?" onClose={() => setRemoving(null)}>
+          <p className="mb-4">Stop sync and remove the local refresh token. Calendar selections and pending edits stay here. Revoke Google access separately in your Google account.</p>
+          <BigButton variant="danger" onClick={() => {
+            if (removing) google.disconnect.mutate({ accountId: removing })
+            setRemoving(null)
+            setExpandedAccount(null)
+          }}>Confirm disconnect</BigButton>
+        </Dialog>
+      </div>
     </div>
   )
 }

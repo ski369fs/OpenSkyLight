@@ -1,3 +1,4 @@
+import { currentBinding } from '../services/calendarBinding'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars } from '../db/schema'
@@ -57,7 +58,7 @@ export function createSyncManager(deps: {
       const googleCals = db
         .select()
         .from(calendars)
-        .where(and(eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
+        .where(and(currentBinding, eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
         .all()
       for (const cal of googleCals) {
         if (deps.paused?.()) return
@@ -124,7 +125,7 @@ export function createSyncManager(deps: {
     const rows = db
       .select()
       .from(calendars)
-      .where(isNull(calendars.deletedAt))
+      .where(and(currentBinding, isNull(calendars.deletedAt)))
       .all()
       .filter((c) => c.provider !== 'local')
     return {

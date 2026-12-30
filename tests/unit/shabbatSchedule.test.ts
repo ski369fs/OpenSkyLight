@@ -74,7 +74,7 @@ it('migrates synthetic v1 data, fills older settings and retains accepted data o
   await run(start)
   sql.close()
   const reopened = setup(path)
-  expect(reopened.sql.pragma('user_version', { simple: true })).toBe(3)
+  expect(reopened.sql.pragma('user_version', { simple: true })).toBe(4)
   expect(reopened.sql.prepare('SELECT name FROM people').get()).toEqual({ name: 'Synthetic' })
   expect(reopened.sql.pragma('foreign_key_check')).toEqual([])
   expect(reopened.sql.pragma('integrity_check', { simple: true })).toBe('ok')
@@ -113,7 +113,7 @@ it('isolates cached periods, previews and overrides by location, region and calc
 
 it('initializes fresh, keeps missing coverage explicit and validates settings and IPC', async () => {
   const { run, request, sql } = setup()
-  expect(sql.pragma('user_version', { simple: true })).toBe(3)
+  expect(sql.pragma('user_version', { simple: true })).toBe(4)
   expect((await run(view)).warnings.join()).toMatch(/No validated/)
   await run(ksym)
   expect(request).not.toHaveBeenCalled()

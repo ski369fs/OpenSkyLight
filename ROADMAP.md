@@ -209,23 +209,25 @@ Deployed at `26a295c`. The owner accepted recipe sharing, scaling and keyboard r
 - Prefer Recipe JSON-LD, then microdata, then verified recipe cards. Preserve original Hebrew and English wording, order, groups, quantities, notes and metadata offline. Fall back to the original link for inaccessible, incomplete, ambiguous or conflicting recipes.
 - Support a landscape cooking view with adjustable text, checkmarks, step navigation and independent scrolling. Keep temporary progress separate. Restore it on resume and restore ordinary screen policy on minimize or close.
 - Scale clear leading quantities and serving counts offline at ½×, 1× (default), 2×, 3× or 4×. Always use original values, preserve uncertain amounts, warn about unchanged instruction quantities and retain the factor across minimize and resume.
-- Keep QR handoff for original websites. Defer on-screen browsing to the v1.6.0 feasibility review.
+- Keep QR handoff for original websites. Defer on-screen browsing to the v1.8.0 feasibility review.
 - Scope single-finger scrolling to the kiosk. Verify both axes, taps, drag, sliders, calendar interactions, accidental-click prevention, recovery hold, reconnect, cursor and zoom behavior on hardware. Preserve desktop controls.
 
 Protect backend fetching against SSRF. Permit only public HTTP(S) destinations. Reject credentials, local, private, link-local, reserved and other non-public addresses for IPv4 and IPv6. Validate DNS results and ensure the connection uses an approved address. Disable automatic redirects or repeat validation at every hop with a strict limit. Bound time, download size and decompressed size. Never execute page scripts or render untrusted HTML.
 
 Verify blocked destinations and redirects, oversized responses, malformed metadata, link-only fallback, companion submission, RTL readability and offline reopening.
 
-## family-v1.6.0 — Recipe favorites, unit conversions and timers
+## family-v1.6.0 — Calendar management
 
-Proposed branch `feature/advanced-recipes`
+Use phased review on `feature/calendar-management`. Keep the physical scrolling issue deferred. No live authorization, infrastructure changes, deployment or migration uploads without separate owner approval.
 
-- Evaluate original recipe website viewing only if secure browser isolation is feasible. The Docker dashboard disables Chromium sandboxing. Require a verified sandboxed browser with private display and storage, no shared application resources, public-only network access and a restricted pixel/input bridge. Verify full-screen touch scrolling, Back to Recipe, Minimize, Close, preserved cooking state and immediate shutdown on observance or safety hold. Retain QR handoff.
-
-- Add favorites, categories, shopping-list transfer and meal planner linking. Support manual creation, edits and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text.
-- Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
-- Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
-- Retain URL paste and review iPhone sharing compatibility after the initial Shortcuts rollout.
+1. Single primary Google identity, least privilege, owner-approved desktop or protected HTTPS authorization, recoverable encrypted secrets and additive schema 4. Preserve existing bindings and pending work. See [Google setup](DEPLOYMENT.md#google-authorization).
+2. Discover all calendar-list entries, including Google-hidden calendars. Disable new calendars by default. Preserve selections by provider ID. Refresh roles and metadata, enforce enablement and Allow editing from FamilyHub on the server for every read, write, move and pending operation. Google read-only always wins. Select a default enabled writable calendar. Event color takes precedence over local override, Google RGB and fallback. Use consistent high-contrast colors, filters and a legend.
+3. Persistent SQLite outbox, idempotent operations, ETag conflicts with explicit resolution, safe paged incremental pulls and staged recovery on expired tokens. Coalesce requests, respect quota backoff and catch up after reconnect and legitimate observance exit.
+4. Kitchen editor, descriptions, moves, all-day and multi-day events, time zones, safe recurrence scopes, status and refresh. Preserve attendees, reminders, exceptions, conference details and notification choices. Google manages calendars and sharing.
+5. Companion month and agenda, authorized event CRUD, offline and pending status and authenticated invalidation stream. Explain that paired devices use the primary account's permissions within enabled calendars. No individual Google login or OAuth administration.
+6. Dedicated webhook hostname and isolated listener (provisional port 8422). Keep companion Access unchanged. Validate tokens and resources, bound requests, renew overlapping list and enabled-event watches. Notifications trigger authenticated reconciliation only. Poll every five minutes when healthy and every 60 seconds when degraded. Discover metadata every five minutes. During observance or holds only acknowledge valid notifications and persist a pending flag. No Google traffic, mutations, sounds or client updates.
+7. Preview local-to-Google migration and ICS replacement. Detect duplicates, confirm uploads and destructive actions separately, retain originals until verified. Never silently disable feeds.
+8. Verify synthetic migration, restart, conflicts, restrictions and rollback, then approved live authorization, latency, Synology and physical device acceptance.
 
 ## family-v1.7.0 — Chores and tasks for multiple family members
 
@@ -235,6 +237,17 @@ Research only. Investigate assigning one chore or task to several people on the 
 - Determine how recurring occurrences reset progress and how reassignment affects history.
 - Compare shared and individual rewards. Prevent duplicate awards on retries and define how undo affects balances.
 - Evaluate additive, backward-compatible database changes. Verify existing single-person assignments, completion history and reward balances survive upgrades before selecting a design.
+
+## family-v1.8.0 — Recipe favorites, unit conversions and timers
+
+Proposed branch `feature/advanced-recipes`
+
+- Evaluate original recipe website viewing only if secure browser isolation is feasible. The Docker dashboard disables Chromium sandboxing. Require a verified sandboxed browser with private display and storage, no shared application resources, public-only network access and a restricted pixel/input bridge. Verify full-screen touch scrolling, Back to Recipe, Minimize, Close, preserved cooking state and immediate shutdown on observance or safety hold. Retain QR handoff.
+
+- Add favorites, categories, shopping-list transfer and meal planner linking. Support manual creation, edits and pasted recipes including ChatGPT text in Hebrew and English. Preserve original text.
+- Support metric and US units. Leave ambiguous amounts unchanged and require valid density information for volume-to-weight conversions.
+- Persist named timer end times. Verify accuracy across restarts and respect Shabbat suppression.
+- Retain URL paste and review iPhone sharing compatibility after the initial Shortcuts rollout.
 
 ## Release checks
 

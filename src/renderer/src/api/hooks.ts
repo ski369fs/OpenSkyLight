@@ -123,11 +123,8 @@ export function useSyncStatus() {
 export function useGoogleMutations() {
   const calendarKeys = [['googleStatus'], ['remoteCalendars'], ['calendars'], ['occurrences'], ['syncStatus']]
   return {
-    setCredentials: useInvalidatingMutation(
-      (input: { clientId: string; clientSecret: string }) => ipcInvoke('google:setCredentials', input),
-      [['googleStatus']]
-    ),
-    connect: useInvalidatingMutation(() => ipcInvoke('google:connect', undefined), calendarKeys),
+    confirm: useInvalidatingMutation(
+      (input: { id: string; email: string; replace: boolean }) => ipcInvoke('google:confirm', input), calendarKeys),
     disconnect: useInvalidatingMutation(
       (input: { accountId: string }) => ipcInvoke('google:disconnect', input),
       calendarKeys

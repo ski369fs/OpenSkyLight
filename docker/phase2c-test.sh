@@ -28,7 +28,7 @@ check_boot() {
 			const assert = require("node:assert/strict")
 			assert.equal(fs.readlinkSync("/proc/1/exe"), process.execPath)
 			const db = new (require("better-sqlite3"))("/root/.config/openskylight/openskylight.db", {readonly:true})
-			assert.equal(db.pragma("user_version", {simple:true}), 3)
+			assert.equal(db.pragma("user_version", {simple:true}), 4)
 			assert.deepEqual(db.pragma("foreign_key_check"), [])
 			assert.equal(db.pragma("quick_check", {simple:true}), "ok")
 			db.close()

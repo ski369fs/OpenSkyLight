@@ -73,13 +73,16 @@ export type IpcContract = {
     req: void
     res: {
       configured: boolean
+      web: boolean
       /** Why the user must re-enter credentials (e.g. a secret could not be decrypted). */
       notice: string | null
       accounts: { id: string; email: string; error: string | null }[]
     }
   }
-  'google:setCredentials': { req: { clientId: string; clientSecret: string }; res: void }
-  'google:connect': { req: void; res: { email: string } }
+  'google:connect': { req: { clientId: string; clientSecret: string } | undefined; res: { id: string; link: string | null } }
+  'google:review': { req: { id: string }; res: { email: string; replacing: boolean } | null }
+  'google:confirm': { req: { id: string; email: string; replace: boolean }; res: void }
+  'google:cancel': { req: void; res: void }
   'google:disconnect': { req: { accountId: string }; res: void }
   'google:listRemoteCalendars': {
     req: { accountId: string }

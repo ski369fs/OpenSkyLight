@@ -1,3 +1,4 @@
+import { currentBinding } from '../services/calendarBinding'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { AppDb } from '../db/client'
@@ -118,7 +119,7 @@ export function createOutboxWorker(deps: {
     const googleCals = db
       .select()
       .from(calendars)
-      .where(and(eq(calendars.provider, 'google'), isNull(calendars.deletedAt), eq(calendars.readOnly, false)))
+      .where(and(currentBinding, eq(calendars.provider, 'google'), isNull(calendars.deletedAt), eq(calendars.readOnly, false)))
       .all()
     if (googleCals.length === 0) return false
 

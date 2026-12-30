@@ -1,258 +1,188 @@
-import http from 'node:http'
-import crypto from 'node:crypto'
-import { AddressInfo } from 'node:net'
-import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library'
-import { safeStorage, shell } from 'electron'
-import { isGoogleAuthorizationUrl } from '../rendererSecurity'
-import { and, eq, isNull } from 'drizzle-orm'
-import { DateTime } from 'luxon'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { eq } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
-import { calendars, events, googleAccounts } from '../db/schema'
+import { googleAccounts } from '../db/schema'
 import type { SettingsService } from '../services/settingsService'
 import { uuidv7 } from '@shared/uuid'
-import { isoUtc } from '@shared/dates'
 import { AppError, invalid, notFound } from '../services/errors'
+import { createGoogleFlow, googleOrigin, oauthClient, scopes, type Credentials } from './googleFlow'
+import { googleVault } from './googleSecrets'
 
-const SCOPES = ['https://www.googleapis.com/auth/calendar', 'openid', 'email']
 const KEY_CLIENT_ID = 'google.clientId'
 const KEY_CLIENT_SECRET = 'google.clientSecretEnc'
-const CONNECT_TIMEOUT_MS = 5 * 60 * 1000
-/** Set when a stored secret could not be decrypted (keyring changed, profile moved). */
-const KEY_SECRET_NOTICE = 'google.secretNotice'
-const SECRET_LOST_MSG = 'The saved Google client secret could not be read (keyring changed or profile moved). Enter it again.'
-const TOKEN_LOST_MSG = 'Saved Google sign-in could not be read (keyring changed or profile moved). Reconnect this account.'
+const expired = 'Google access expired. Reconnect in Settings.'
+const lost = 'Cannot read saved Google credentials. Restore the original key or reconnect this account.'
 
-function encryptSecret(plain: string): Buffer {
-  if (safeStorage.isEncryptionAvailable()) return safeStorage.encryptString(plain)
-  return Buffer.from(`plain:${plain}`, 'utf8')
-}
+export function createGoogleAuth(db: AppDb, settings: SettingsService,
+  signal: () => AbortSignal = () => new AbortController().signal) {
+  const origin = process.env.OSL_GOOGLE_ORIGIN
+  const vault = googleVault()
+  let flow: ReturnType<typeof createGoogleFlow> | undefined
+  let session = new AbortController()
 
-function decryptSecret(buf: Buffer): string {
-  const asString = buf.toString('utf8')
-  if (asString.startsWith('plain:')) return asString.slice(6)
-  return safeStorage.decryptString(buf)
-}
-
-function b64url(buf: Buffer): string {
-  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-export function createGoogleAuth(db: AppDb, settings: SettingsService, paused = () => false) {
-  function guardTransport(client: OAuth2Client) {
-    // Gaxios re-enters the adapter on retries, including token refresh requests.
-    client.transporter.defaults.adapter = async (options, send) => {
-      if (paused()) throw invalid('Calendar connection paused')
-      return send(options)
-    }
+  function guard() {
+    if (signal().aborted) throw invalid('Google authorization is paused')
   }
-  let connectInFlight = false
 
-  function getCredentials(): { clientId: string; clientSecret: string } | null {
+  function getCredentials(): Credentials | null {
     const clientId = settings.getRaw(KEY_CLIENT_ID)
-    const secretB64 = settings.getRaw(KEY_CLIENT_SECRET)
-    if (!clientId || !secretB64) return null
+    const secret = settings.getRaw(KEY_CLIENT_SECRET)
+    if (!clientId || !secret) return null
     try {
-      return { clientId, clientSecret: decryptSecret(Buffer.from(secretB64, 'base64')) }
-    } catch (err) {
-      // unreadable: drop it and ask for re-entry instead of failing forever
-      console.warn('[google] client secret could not be decrypted; clearing it:', (err as Error).message)
-      settings.deleteRaw(KEY_CLIENT_SECRET)
-      settings.setRaw(KEY_SECRET_NOTICE, SECRET_LOST_MSG)
-      return null
+      return { clientId, clientSecret: vault.open(Buffer.from(secret, 'base64'), 'client:' + clientId) }
+    } catch {
+      throw new AppError('STORAGE', lost)
     }
   }
 
-  function getNotice(): string | null {
-    return settings.getRaw(KEY_SECRET_NOTICE)
+  function primary() {
+    return db.select().from(googleAccounts).where(eq(googleAccounts.primary, true)).get()
   }
 
-  function setCredentials(clientId: string, clientSecret: string): void {
-    settings.deleteRaw(KEY_SECRET_NOTICE)
-    settings.setRaw(KEY_CLIENT_ID, clientId.trim())
-    settings.setRaw(KEY_CLIENT_SECRET, encryptSecret(clientSecret.trim()).toString('base64'))
-  }
-
-  function isConfigured(): boolean {
-    return getCredentials() !== null
-  }
-
-  function listAccounts(): { id: string; email: string; error: string | null }[] {
-    return db
-      .select()
-      .from(googleAccounts)
-      .all()
-      .map((a) => ({ id: a.id, email: a.email, error: a.lastRefreshError }))
-  }
-
-  /** Loopback OAuth flow: opens the system browser, waits for the redirect. */
-  async function connect(): Promise<{ email: string }> {
-    if (paused()) throw invalid('Calendar connection paused')
-    const creds = getCredentials()
-    if (!creds) throw new AppError('NOT_CONFIGURED', 'Enter your Google OAuth client ID and secret first')
-    if (connectInFlight) throw new AppError('BUSY', 'A Google sign-in is already in progress')
-    connectInFlight = true
+  function status() {
+    guard()
+    const active = primary()
+    const accounts = active ? [{ id: active.id, email: active.email, error: active.lastRefreshError }] : []
+    let notice: string | null = null
+    let configured = false
     try {
-      const code = await waitForAuthCode(creds)
-      if (paused()) throw invalid('Calendar connection paused')
-      const account = await exchangeAndStore(creds, code.code, code.redirectUri, code.verifier)
-      return { email: account.email }
-    } finally {
-      connectInFlight = false
-    }
-  }
-
-  function waitForAuthCode(creds: {
-    clientId: string
-    clientSecret: string
-  }): Promise<{ code: string; redirectUri: string; verifier: string }> {
-    return new Promise((resolve, reject) => {
-      const verifier = b64url(crypto.randomBytes(32))
-      const challenge = b64url(crypto.createHash('sha256').update(verifier).digest())
-
-      const server = http.createServer((req, res) => {
-        const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-        const code = url.searchParams.get('code')
-        const error = url.searchParams.get('error')
-        res.writeHead(200, { 'Content-Type': 'text/html' })
-        res.end(
-          `<html><body style="font-family:sans-serif;text-align:center;padding-top:4rem">
-             <h2>${code ? 'Connected!' : 'Sign-in failed'}</h2>
-             <p>You can close this tab and return to your OpenSkyLight display.</p>
-           </body></html>`
-        )
-        if (code) {
-          cleanup()
-          resolve({ code, redirectUri, verifier })
-        } else if (error) {
-          cleanup()
-          reject(new AppError('AUTH_DENIED', `Google sign-in failed: ${error}`))
-        }
-      })
-
-      let redirectUri = ''
-      const timer = setTimeout(() => {
-        cleanup()
-        reject(new AppError('AUTH_TIMEOUT', 'Google sign-in timed out'))
-      }, CONNECT_TIMEOUT_MS)
-
-      function cleanup(): void {
-        clearTimeout(timer)
-        server.close()
+      googleOrigin(origin)
+      vault.check()
+      configured = !!getCredentials()
+      if (!active && db.select({ id: googleAccounts.id }).from(googleAccounts).get()) {
+        notice = 'Previous calendars are paused. Sign in with the account you want to use.'
       }
-
-      server.listen(0, '127.0.0.1', () => {
-        const port = (server.address() as AddressInfo).port
-        redirectUri = `http://127.0.0.1:${port}`
-        const client = new OAuth2Client({
-          clientId: creds.clientId,
-          clientSecret: creds.clientSecret,
-          redirectUri
-        })
-        const authUrl = client.generateAuthUrl({
-          access_type: 'offline',
-          prompt: 'consent',
-          scope: SCOPES,
-          code_challenge_method: CodeChallengeMethod.S256,
-          code_challenge: challenge
-        })
-        if (paused() || !isGoogleAuthorizationUrl(authUrl)) {
-          cleanup()
-          reject(new AppError('AUTH_DENIED', 'Unexpected Google sign-in address'))
-          return
-        }
-        void shell.openExternal(authUrl).catch(() => {
-          cleanup()
-          reject(new AppError('AUTH_DENIED', 'Unable to open Google sign-in'))
-        })
-      })
-      server.on('error', (err) => {
-        cleanup()
-        reject(err)
-      })
-    })
-  }
-
-  async function exchangeAndStore(
-    creds: { clientId: string; clientSecret: string },
-    code: string,
-    redirectUri: string,
-    verifier: string
-  ): Promise<{ id: string; email: string }> {
-    const client = new OAuth2Client({ clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri })
-    guardTransport(client)
-    const { tokens } = await client.getToken({ code, codeVerifier: verifier, redirect_uri: redirectUri })
-    if (!tokens.refresh_token) throw new AppError('NO_REFRESH_TOKEN', 'Google did not return a refresh token')
-
-    if (paused()) throw invalid('Calendar connection paused')
-    const userinfo = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: `Bearer ${tokens.access_token}` }
-    })
-    const profile = (await userinfo.json()) as { email?: string }
-    const email = profile.email ?? 'unknown'
-
-    const enc = encryptSecret(tokens.refresh_token)
-    const existing = db.select().from(googleAccounts).where(eq(googleAccounts.email, email)).all()
-    if (existing.length > 0) {
-      db.update(googleAccounts)
-        .set({ refreshTokenEnc: enc, lastRefreshError: null, connectedAt: isoUtc(DateTime.utc()) })
-        .where(eq(googleAccounts.id, existing[0].id))
-        .run()
-      return { id: existing[0].id, email }
-    }
-    const id = uuidv7()
-    db.insert(googleAccounts)
-      .values({ id, email, refreshTokenEnc: enc, scopes: SCOPES.join(' '), connectedAt: isoUtc(DateTime.utc()) })
-      .run()
-    return { id, email }
-  }
-
-  /** An OAuth2Client ready for API calls for a stored account. */
-  function getAuthedClient(accountId: string): OAuth2Client {
-    const creds = getCredentials()
-    if (!creds) throw new AppError('NOT_CONFIGURED', 'Google credentials missing')
-    const [account] = db.select().from(googleAccounts).where(eq(googleAccounts.id, accountId)).all()
-    if (!account) throw notFound('Google account')
-    if (!account.refreshTokenEnc) throw new AppError('REAUTH_REQUIRED', account.lastRefreshError ?? TOKEN_LOST_MSG)
-    let refreshToken: string
-    try {
-      refreshToken = decryptSecret(Buffer.from(account.refreshTokenEnc))
     } catch (err) {
-      console.warn('[google] refresh token could not be decrypted; clearing it:', (err as Error).message)
-      db.update(googleAccounts)
-        .set({ refreshTokenEnc: null, lastRefreshError: TOKEN_LOST_MSG })
-        .where(eq(googleAccounts.id, accountId))
-        .run()
-      throw new AppError('REAUTH_REQUIRED', TOKEN_LOST_MSG)
+      notice = err instanceof AppError ? err.message : lost
     }
-    const client = new OAuth2Client({ clientId: creds.clientId, clientSecret: creds.clientSecret })
-    guardTransport(client)
-    client.setCredentials({ refresh_token: refreshToken })
-    return client
+    return { accounts, notice, configured, web: origin !== undefined }
   }
 
-  function markAuthError(accountId: string, message: string | null): void {
+  function cancel() {
+    flow?.cancel()
+    flow = undefined
+  }
+
+  async function connect(input?: Credentials) {
+    guard()
+    const base = googleOrigin(origin)
+    vault.check()
+    const creds = input ?? getCredentials()
+    if (!creds) throw invalid('Enter Google client credentials first')
+    cancel()
+    const pending = createGoogleFlow(base, creds, signal())
+    flow = pending
+    try {
+      return await pending.begin()
+    } catch {
+      pending.cancel()
+      throw invalid('Unable to start Google sign-in. Check the browser and OAuth configuration.')
+    }
+  }
+
+  async function handleWeb(req: IncomingMessage, res: ServerResponse) {
+    if (!origin || !flow?.valid() || signal().aborted) {
+      res.writeHead(403, { 'Cache-Control': 'no-store' }).end()
+      return
+    }
+    await flow.handle(req, res)
+  }
+
+  function review(id: string) {
+    guard()
+    if (!flow || id !== flow.id) throw invalid('Start a new sign-in')
+    const grant = flow.result()
+    if (!grant) return null
+    const active = primary()
+    const accounts = db.select().from(googleAccounts).all()
+    const exact = accounts.find(a => a.subject === grant.subject)
+    const legacy = accounts.filter(a => !a.subject && a.email.toLowerCase() === grant.email.toLowerCase())
+    if (!exact && legacy.length > 1) throw invalid('Multiple legacy bindings need owner review')
+    const match = exact ?? legacy[0]
+    return { email: grant.email, replacing: !!active && active.id !== match?.id, accountId: match?.id }
+  }
+
+  function confirm(id: string, email: string, replace: boolean) {
+    const change = review(id)
+    const grant = flow?.result()
+    if (!change || !flow || !grant || change.email !== email || change.replacing !== replace) {
+      throw invalid('Review and approve the Google identity first')
+    }
+    const accountId = change.accountId ?? uuidv7()
+    const { clientId, clientSecret } = flow.credentials
+    const secret = vault.seal(clientSecret, 'client:' + clientId)
+    const token = vault.seal(grant.token, 'refresh:' + accountId)
+    const record = {
+      primary: true, subject: grant.subject, email, refreshTokenEnc: token,
+      scopes: scopes.join(' '), lastRefreshError: null, connectedAt: new Date().toISOString()
+    }
+    guard()
+    db.transaction(tx => {
+      // Never transfer another account's calendars or pending edits.
+      tx.update(googleAccounts).set({ primary: false, refreshTokenEnc: null })
+        .where(eq(googleAccounts.primary, true)).run()
+      if (change.accountId) tx.update(googleAccounts).set(record).where(eq(googleAccounts.id, accountId)).run()
+      else tx.insert(googleAccounts).values({ ...record, id: accountId }).run()
+      settings.setRaw(KEY_CLIENT_ID, clientId)
+      settings.setRaw(KEY_CLIENT_SECRET, secret.toString('base64'))
+      settings.deleteRaw('google.secretNotice')
+    })
+    endSession()
+  }
+
+  function endSession() {
+    cancel()
+    session.abort()
+    session = new AbortController()
+  }
+
+  function markAuthError(accountId: string, message: string | null) {
+    if (signal().aborted || primary()?.id !== accountId) return
+    if (primary()?.lastRefreshError === expired) return
     db.update(googleAccounts).set({ lastRefreshError: message }).where(eq(googleAccounts.id, accountId)).run()
   }
 
-  function disconnect(accountId: string): void {
-    const [account] = db.select().from(googleAccounts).where(eq(googleAccounts.id, accountId)).all()
-    if (!account) throw notFound('Google account')
-    const now = isoUtc(DateTime.utc())
-    db.transaction((tx) => {
-      const cals = tx
-        .select()
-        .from(calendars)
-        .where(and(eq(calendars.googleAccountId, accountId), isNull(calendars.deletedAt)))
-        .all()
-      for (const cal of cals) {
-        tx.update(events).set({ deletedAt: now }).where(and(eq(events.calendarId, cal.id), isNull(events.deletedAt))).run()
-        tx.update(calendars).set({ deletedAt: now }).where(eq(calendars.id, cal.id)).run()
+  function getAuthedClient(accountId: string) {
+    guard()
+    const account = primary()
+    if (!account || account.id !== accountId) throw notFound('Google account')
+    if (!account.refreshTokenEnc || account.lastRefreshError === expired) throw invalid(expired)
+    const creds = getCredentials()
+    if (!creds) throw invalid('Google credentials missing')
+    const purpose = 'refresh:' + accountId
+    let refresh: string
+    try {
+      refresh = vault.open(Buffer.from(account.refreshTokenEnc), purpose)
+    } catch {
+      markAuthError(accountId, lost)
+      throw invalid(lost)
+    }
+    const lease = AbortSignal.any([signal(), session.signal])
+    const valid = () => {
+      const current = primary()
+      return !lease.aborted && current?.id === accountId && current.lastRefreshError !== expired
+    }
+    const client = oauthClient(creds, lease, valid, () => markAuthError(accountId, expired))
+    client.setCredentials({ refresh_token: refresh })
+    client.on('tokens', tokens => {
+      if (!valid()) return
+      if (tokens.refresh_token) {
+        const updated = vault.seal(tokens.refresh_token, purpose)
+        db.update(googleAccounts).set({ refreshTokenEnc: updated }).where(eq(googleAccounts.id, accountId)).run()
       }
-      tx.delete(googleAccounts).where(eq(googleAccounts.id, accountId)).run()
+      markAuthError(accountId, null)
     })
+    return client
   }
 
-  return { isConfigured, getNotice, setCredentials, connect, listAccounts, getAuthedClient, markAuthError, disconnect }
+  function disconnect(accountId: string) {
+    guard()
+    if (primary()?.id !== accountId) throw notFound('Google account')
+    db.update(googleAccounts).set({ primary: false, refreshTokenEnc: null }).where(eq(googleAccounts.id, accountId)).run()
+    endSession()
+  }
+
+  return { status, connect, handleWeb, review, confirm, cancel, getAuthedClient, markAuthError, disconnect }
 }
 
 export type GoogleAuth = ReturnType<typeof createGoogleAuth>

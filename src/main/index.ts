@@ -128,7 +128,8 @@ if (!gotLock) {
     const cameraService = createCameraService(settings)
     app.on('will-quit', () => cameraService.shutdown())
     const choresService = createChoresService(db, deviceTz)
-    const googleAuth = createGoogleAuth(db, settings, paused)
+    const googleAuth = createGoogleAuth(db, settings, observance.signal)
+    app.on('will-quit', googleAuth.cancel)
     const googleSync = createGoogleSync({ db, auth: googleAuth, deviceTz, signal: observance.signal })
     const outbox = createOutboxWorker({
       db,
@@ -151,6 +152,7 @@ if (!gotLock) {
     // closure resolves after boot, before any HTTP request can arrive
     let channelTable: ChannelTable
     const companion = createCompanionServer({
+      googleOAuth: googleAuth.handleWeb,
       settings,
       tokens: createCompanionTokens(settings),
       paused,

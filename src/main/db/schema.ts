@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, blob, index, primaryKey, foreignKey } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { sqliteTable, text, integer, blob, index, uniqueIndex, primaryKey, foreignKey } from 'drizzle-orm/sqlite-core'
 import type { ShabbatConfig } from '@shared/shabbat'
 import type { Observance, Boundary } from '../services/shabbat/hebcal'
 import type { Publication } from '../services/shabbat/ksym'
@@ -20,11 +21,16 @@ export const people = sqliteTable('people', {
 export const googleAccounts = sqliteTable('google_accounts', {
   id: text('id').primaryKey(),
   email: text('email').notNull(),
+  subject: text('subject'),
+  primary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
   refreshTokenEnc: blob('refresh_token_enc', { mode: 'buffer' }),
   scopes: text('scopes'),
   connectedAt: text('connected_at'),
   lastRefreshError: text('last_refresh_error')
-})
+}, t => [
+  uniqueIndex('google_subject').on(t.subject),
+  uniqueIndex('google_primary').on(t.primary).where(sql`${t.primary} = 1`)
+])
 
 export const calendars = sqliteTable('calendars', {
   id: text('id').primaryKey(),

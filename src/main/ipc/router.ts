@@ -69,7 +69,9 @@ const PARENT_GATED: Set<IpcChannel> = new Set([
   'settings:set',
   'settings:shabbat',
   'auth:setPin',
-  'google:setCredentials',
+  'google:review',
+  'google:confirm',
+  'google:cancel',
   'google:connect',
   'google:disconnect',
   'google:setCalendarSelected',
@@ -107,7 +109,7 @@ const MUTATION_DOMAINS: Partial<Record<IpcChannel, MutationDomain>> = {
   'events:create': 'events',
   'events:update': 'events',
   'events:delete': 'events',
-  'google:connect': 'calendars',
+  'google:confirm': 'calendars',
   'google:disconnect': 'calendars',
   'google:setCalendarSelected': 'calendars',
   'ics:add': 'calendars',
@@ -175,7 +177,8 @@ export async function dispatch<K extends IpcChannel>(
     if (err instanceof ZodError) {
       return { ok: false, error: { code: 'INVALID', message: err.issues[0]?.message ?? 'Invalid input' } }
     }
-    console.error(`[ipc] ${channel} failed:`, err)
+    if (channel.startsWith('google:')) console.error(`[ipc] ${channel} failed`)
+    else console.error(`[ipc] ${channel} failed:`, err)
     return { ok: false, error: { code: 'INTERNAL', message: 'Something went wrong' } }
   }
 }
@@ -270,24 +273,39 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('events:update', s.eventUpdateSchema, (req) => services.events.update(req))
   handle('events:delete', s.eventDeleteSchema, (req) => services.events.remove(req))
 
-  handle('google:getStatus', null, () => ({
-    configured: services.googleAuth.isConfigured(),
-    notice: services.googleAuth.getNotice(),
-    accounts: services.googleAuth.listAccounts()
-  }))
-  handle('google:setCredentials', s.googleCredentialsSchema, (req) =>
-    services.googleAuth.setCredentials(req.clientId, req.clientSecret)
-  )
-  handle('google:connect', null, async () => {
-    const result = await services.googleAuth.connect()
-    services.syncManager.syncNow()
-    return result
+  const google = services.googleAuth
+  function requireGoogleOwner() {
+    if (google.status().web && !services.auth.pinSet()) {
+      throw new AppError('LOCKED', 'Set a parent PIN before administering Google sign-in on this shared display.')
+    }
+    services.auth.assertUnlocked()
+  }
+  const transaction = z.object({ id: z.string().length(43) })
+  handle('google:getStatus', null, () => google.status())
+  handle('google:connect', s.googleCredentialsSchema.optional(), req => {
+    requireGoogleOwner()
+    if (google.status().web && !services.companion.getStatus().running) throw new AppError('OFFLINE', 'Enable the companion server first')
+    return google.connect(req)
   })
-  handle('google:disconnect', s.accountIdSchema, (req) => services.googleAuth.disconnect(req.accountId))
+  handle('google:review', transaction, req => {
+    const result = google.review(req.id)
+    return result && { email: result.email, replacing: result.replacing }
+  })
+  handle('google:confirm', transaction.extend({ email: z.string().min(1), replace: z.boolean() }), req => {
+    requireGoogleOwner()
+    google.confirm(req.id, req.email, req.replace)
+    services.syncManager.syncNow()
+  })
+  handle('google:cancel', null, () => google.cancel())
+  handle('google:disconnect', s.accountIdSchema, req => {
+    requireGoogleOwner()
+    google.disconnect(req.accountId)
+  })
   handle('google:listRemoteCalendars', s.accountIdSchema, (req) =>
     services.googleSync.listRemoteCalendars(req.accountId)
   )
   handle('google:setCalendarSelected', s.googleCalendarSelectSchema, (req) => {
+    if (google.status().accounts[0]?.id !== req.accountId) throw new AppError('LOCKED', 'Inactive Google account')
     services.googleSync.setCalendarSelected(req)
     if (req.selected) services.syncManager.syncNow()
   })
@@ -370,7 +388,10 @@ export function buildChannelTable(services: Services): ChannelTable {
   }))
   handle('auth:verifyPin', s.pinVerifySchema, (req) => ({ valid: services.auth.verifyPin(req.pin) }))
   handle('auth:setPin', s.pinSetSchema, (req) => services.auth.setPin(req.pin))
-  handle('auth:lock', null, () => services.auth.lock())
+  handle('auth:lock', null, () => {
+    google.cancel()
+    services.auth.lock()
+  })
 
   return table
 }

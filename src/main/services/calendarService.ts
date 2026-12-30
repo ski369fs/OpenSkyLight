@@ -1,3 +1,4 @@
+import { currentBinding } from './calendarBinding'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { AppDb } from '../db/client'
@@ -23,7 +24,7 @@ export function createCalendarService(db: AppDb) {
     return db
       .select()
       .from(calendars)
-      .where(isNull(calendars.deletedAt))
+      .where(and(currentBinding, isNull(calendars.deletedAt)))
       .orderBy(asc(calendars.name))
       .all()
       .map(toDto)
@@ -51,7 +52,7 @@ export function createCalendarService(db: AppDb) {
     const result = db
       .update(calendars)
       .set(patch)
-      .where(and(eq(calendars.id, input.id), isNull(calendars.deletedAt)))
+      .where(and(currentBinding, eq(calendars.id, input.id), isNull(calendars.deletedAt)))
       .run()
     if (result.changes === 0) throw notFound('Calendar')
     const [row] = db.select().from(calendars).where(eq(calendars.id, input.id)).all()
@@ -62,7 +63,7 @@ export function createCalendarService(db: AppDb) {
     const visible = db
       .select()
       .from(calendars)
-      .where(and(isNull(calendars.deletedAt)))
+      .where(and(currentBinding, isNull(calendars.deletedAt)))
       .all()
     if (visible.length <= 1) throw invalid('Cannot delete the last calendar')
     const now = isoUtc(DateTime.utc())
@@ -70,7 +71,7 @@ export function createCalendarService(db: AppDb) {
       const result = tx
         .update(calendars)
         .set({ deletedAt: now })
-        .where(and(eq(calendars.id, id), isNull(calendars.deletedAt)))
+        .where(and(currentBinding, eq(calendars.id, id), isNull(calendars.deletedAt)))
         .run()
       if (result.changes === 0) throw notFound('Calendar')
       tx.update(events).set({ deletedAt: now }).where(and(eq(events.calendarId, id), isNull(events.deletedAt))).run()

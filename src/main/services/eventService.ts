@@ -1,3 +1,4 @@
+import { currentBinding } from './calendarBinding'
 import { and, eq, inArray, isNull, lt } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars, eventPeople, events } from '../db/schema'
@@ -70,7 +71,7 @@ export function createEventService(db: AppDb) {
   }
 
   function getCalendarOrThrow(id: string) {
-    const [cal] = db.select().from(calendars).where(and(eq(calendars.id, id), isNull(calendars.deletedAt))).all()
+    const [cal] = db.select().from(calendars).where(and(currentBinding, eq(calendars.id, id), isNull(calendars.deletedAt))).all()
     if (!cal) throw notFound('Calendar')
     return cal
   }
@@ -166,7 +167,7 @@ export function createEventService(db: AppDb) {
     const cals = db
       .select()
       .from(calendars)
-      .where(and(isNull(calendars.deletedAt), eq(calendars.visible, true)))
+      .where(and(currentBinding, isNull(calendars.deletedAt), eq(calendars.visible, true)))
       .all()
     if (cals.length === 0) return []
     const calIds = cals.map((c) => c.id)

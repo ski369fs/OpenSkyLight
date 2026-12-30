@@ -242,6 +242,14 @@ const MIGRATIONS: string[] = [
     message TEXT,
     attempts INTEGER NOT NULL DEFAULT 0
   );
+  `,
+  // 004 — Retain every legacy account and its bindings. Never guess between accounts.
+  `
+  ALTER TABLE google_accounts ADD COLUMN subject TEXT;
+  ALTER TABLE google_accounts ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0;
+  UPDATE google_accounts SET is_primary = 1 WHERE (SELECT count(*) FROM google_accounts) = 1;
+  CREATE UNIQUE INDEX google_subject ON google_accounts(subject);
+  CREATE UNIQUE INDEX google_primary ON google_accounts(is_primary) WHERE is_primary = 1;
   `
 ]
 

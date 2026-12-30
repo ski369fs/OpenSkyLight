@@ -4,6 +4,63 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
+## Google authorization
+
+Calendar phase 1 is for isolated testing on schema 4. No live authorization, Google Cloud configuration, Cloudflare changes, Synology testing or production upgrade until separately approved. Use a dedicated test profile, Google project, test account, protected test origin and key. Never put a live grant, key or production database into automated tests.
+
+### Google Cloud setup after approval
+
+1. Select the test project in Google Cloud Console. Under APIs & Services → Library, enable Google Calendar API. Use the standard no-cost tier.
+2. Open Google Auth Platform → Branding, set the application name, owner support address, authorized domain and developer contact. Under Audience select External for personal Gmail accounts. Start in Testing with only the owner-approved test account under Test users.
+3. Under Data Access request only `openid`, `email`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events`. Do not grant full calendar administration. Revoke a previous broader grant separately only after checking which clients it affects.
+4. Under Clients create a **Web application** for the isolated HTTPS origin. Register exactly `https://calendar-test.example.org/oauth/google/callback`, substituting the actual protected test origin. No fragment, query or trailing slash. An unrelated port or companion path prefix will fail. No JavaScript origin is needed for server-side code exchange.
+5. For Windows desktop create a separate **Desktop app** client. Leave both Google environment variables unset. The system browser uses a temporary listener on 127.0.0.1 with a dynamic port. Keep the browser and app on the same machine. Windows credentials use Electron OS storage.
+6. External Testing grants with calendar scopes normally expire after seven days. Before unattended operation review Google’s [personal-use exception](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), warnings and account limits. After separate approval publish to In production and reconnect for a new grant. [Refresh tokens](https://developers.google.com/identity/protocols/oauth2) can still expire or be revoked.
+
+### Synology web client and independent key
+
+Merge these entries into the existing isolated service only after approval. Keep the existing config-test mount, noVNC isolation and unpublished companion port. The test tunnel or reverse proxy must reach the test companion service privately on its configured port, normally 8420. If it cannot, stop and review the test route first. Do not repoint the production hostname.
+
+```yaml
+environment:
+  COMPANION_PUBLIC_URL: "https://calendar-test.example.org"
+  OSL_GOOGLE_ORIGIN: "https://calendar-test.example.org"
+  OSL_GOOGLE_KEY_FILE: "/run/secrets/familyhub-google.key"
+volumes:
+  - type: bind
+    source: /private/test-secrets/familyhub-google.key
+    target: /run/secrets/familyhub-google.key
+    read_only: true
+```
+
+Provision a new independent key only for an empty, approved test installation. Use an existing private directory outside the source tree, build context and configuration volume. Run as the intended file owner. Never overwrite an existing key.
+
+```sh
+(
+  set -euC
+  umask 077
+  key=/private/test-secrets/familyhub-google.key
+  test ! -e "$key"
+  openssl rand 32 > "$key"
+  chmod 400 "$key"
+  test "$(wc -c < "$key")" -eq 32
+)
+```
+
+The file must contain exactly 32 raw random bytes, without a newline or base64 encoding. Deny group and other access and check NAS ACLs. Store an encrypted independent backup in a separate access-controlled vault. Record which backup and key belong together. Never include the key in Compose, source, environment values, screenshots, tickets or configuration archives.
+
+Keep Cloudflare Access and tunnel JWT checks on the companion hostname. No anonymous exception, new public listener or webhook is needed. Preserve the original Host, Origin, query, cookies and HTTPS redirects on both remote and split-DNS paths. Do not log OAuth callback queries, cookies or request bodies. Disable proxy caching for `/oauth/google/*`. Verify a protected session in the browser first, then scan. An intervening login may lose the one-use URL fragment.
+
+### Owner authorization and recovery
+
+- Configure a parent PIN for web OAuth administration, unlock the dashboard, enable the companion server, then open Settings → Calendars. Enter the client ID and client secret only on the trusted dashboard. Use a private, trusted management connection. The dashboard's noVNC session must remain isolated.
+- Select Connect Google account. For Synology, scan the QR or open the entire one-use link including its fragment in a trusted browser. Choose Continue to Google and approve the required scopes. Return to the dashboard within five minutes and check the verified email before approving. Cancel on unexpected identity. A paired companion bearer alone cannot administer OAuth.
+- Reconnect preserves the Google subject and existing local bindings. A verified matching email can link a unique legacy row without a subject. Multiple legacy accounts remain paused until the owner selects an identity by signing in. Account replacement requires explicit confirmation. Previous calendars and queued work remain associated with their old account. Disconnect removes the active local token. Revoke provider access separately in Google Account → Security → Third-party connections.
+- Active observance and safety holds cancel sign-in. Start a new transaction after exit. An expired or revoked grant requires reconnection. An unreadable key must never trigger automatic regeneration or plaintext fallback.
+- Before upgrading stop writers, back up the complete schema 3 profile and verify integrity, foreign keys, record counts and file comparison on a copy. Keep the known working v1.5.0 image. Restore into an isolated offline copy first with the matching key mounted read-only. Verify decryption and matching identity before authorizing any network use. Legacy plaintext or incompatible keyring records require explicit secure reconnection. Protect historical backups accordingly.
+- For rollback stop writers, preserve the schema 4 profile, key and pending operations separately, restore the complete matched schema 3 backup and prior image, then reconcile remote changes before allowing sync. Restoring SQLite cannot reverse Google mutations or revoke Google grants. Never edit user_version manually.
+- Live acceptance still requires separate approval. Verify both browser flows, persistent refresh across a real container restart, wrong-key recovery, restricted intervals, Access expiry and denied consent. Use synthetic calendars only. No live household migration in Phase 1.
+
 ## family-v1.5.0 production
 
 The owner confirmed production at `26a295c60d0ecc6ab5ea26fe7bbfa5fed925dffd`. Verified Synology candidate image ID `sha256:0f1af2d63b4dae8499e3871c32110fb94066e3173917d82d8204a1d093e10c78`.
