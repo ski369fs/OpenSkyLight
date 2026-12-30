@@ -1,20 +1,13 @@
-import { activeCalendar, current, editable } from '../services/calendarPolicy'
-import { collision, matchesInstance, resolveInstance, type Block } from './googleInstance'
-import { and, asc, eq, isNull } from 'drizzle-orm'
-import { DateTime } from 'luxon'
+import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
-import { calendars, eventPeople, events } from '../db/schema'
-import type { GoogleSync } from './googleSync'
-import { httpStatus } from './googleSync'
-import { rowToGResource, type GEventItem } from './googleMap'
+import { calendars, events, syncOutbox as queue } from '../db/schema'
+import { activeCalendar, current, editable, type Binding } from '../services/calendarPolicy'
+import { collision, matchesInstance, resolveInstance } from './googleInstance'
+import { gItemToMapped, rowToGResource, type GEventItem } from './googleMap'
+import { httpStatus, type GoogleSync } from './googleSync'
+import { applyVersion, differences, patch, snapshot, version, type Field, type Job, type Version } from './pending'
+import { retry } from './retry'
 
-type EventRow = typeof events.$inferSelect
-
-/**
- * Push engine. The `dirty` flag on event rows IS the outbox: every local
- * mutation sets it; this worker drains dirty rows for Google-backed calendars.
- * The operation is derived from row state (tombstone / missing provider id / etc.).
- */
 export function createOutboxWorker(deps: {
   db: AppDb
   sync: GoogleSync
@@ -22,200 +15,217 @@ export function createOutboxWorker(deps: {
   onConflict: (title: string) => void
 }) {
   const { db, sync } = deps
-  // transient retry state, in memory only
-  const retries = new Map<string, { attempts: number; nextAtMs: number }>()
 
-  function personIdsFor(eventId: string): string[] {
-    return db
-      .select()
-      .from(eventPeople)
-      .where(eq(eventPeople.eventId, eventId))
-      .all()
-      .map((r) => r.personId)
-  }
-
-  /** Clear dirty only if the row wasn't touched again while we were pushing. */
-  function finishRow(row: EventRow, patch: Partial<typeof events.$inferInsert>): void {
-    db.update(events)
-      .set({ ...patch, dirty: false })
-      .where(and(eq(events.id, row.id), eq(events.updatedAt, row.updatedAt), isNull(events.blockedReason)))
-      .run()
-    retries.delete(row.id)
-  }
-
-  async function pushRow(cal: typeof calendars.$inferSelect, row: EventRow): Promise<void> {
-    const master = row.recurringEventId ? db.select().from(events).where(eq(events.id, row.recurringEventId)).get() : undefined
-    const valid = () => !deps.paused?.() && current(db, cal, true) && !!db.select({ id: events.id }).from(events)
-      .where(and(eq(events.id, row.id), eq(events.dirty, true), eq(events.updatedAt, row.updatedAt), isNull(events.blockedReason))).get()
-    const block = (blockedReason: Block) => {
-      db.update(events).set({ blockedReason }).where(and(eq(events.id, row.id), eq(events.dirty, true),
-        isNull(events.blockedReason))).run()
+  async function push(cal: Binding, job: Job) {
+    const where = eq(queue.id, job.id)
+    const event = eq(events.id, job.entityId)
+    const row = db.select().from(events).where(event).get()
+    const operation = (values: Partial<Job>) => db.update(queue).set(values).where(where).run()
+    const block = (reason: string, remote?: Version, etag?: string) => db.transaction(() => {
+      operation({ state: 'blocked', reason, revision: job.revision + 1, remote: remote ? JSON.stringify({ value: remote, etag }) : null })
+      if (reason === 'concurrent_change' && row && !deps.paused?.()) deps.onConflict(row.title)
+      if (row && row.calendarId === cal.id) db.update(events).set({ blockedReason: reason }).where(event).run()
+    })
+    if (!current(db, cal, true) || deps.paused?.() || !db.select().from(queue).where(and(where,
+        eq(queue.revision, job.revision), eq(queue.state, job.state))).get()) return
+    if (!row || !row.dirty || job.accountId !== cal.googleAccountId || job.remoteCalendar !== cal.googleCalendarId ||
+        row.calendarId !== cal.id || job.masterId !== row.recurringEventId || job.originalStart !== row.originalStartAt ||
+        job.op === 'unknown' || (job.op !== 'create' && row.providerEventId && job.remoteId !== row.providerEventId)) {
+      return block('remote_instance_identity_conflict')
     }
+    const valid = () => !deps.paused?.() && current(db, cal, true) &&
+      !!db.select({ id: queue.id }).from(queue).where(and(where, eq(queue.revision, job.revision),
+        inArray(queue.state, ['pending', 'uncertain']))).get()
     if (!valid()) return
-    const client = sync.api(cal.googleAccountId!, valid)
-    async function mutate<T>(request: () => Promise<T>) {
-      try { return await request() } catch (error) {
-        const status = httpStatus(error)
-        if (master && (!valid() || !status || status >= 500)) block('remote_mutation_uncertain')
-        throw error
-      }
+    const client = sync.api(job.accountId!, valid)
+    const calendarId = job.remoteCalendar!
+    const local: Version = JSON.parse(job.payload)
+    const base: Version = job.baseline ? JSON.parse(job.baseline) : local
+    const fields: Field[] = JSON.parse(job.fields!)
+    const master = job.masterId ? db.select().from(events).where(eq(events.id, job.masterId)).get() : undefined
+    const deleting = job.op === 'delete'
+    const creating = job.op === 'create'
+    let id = job.remoteId
+    let etag = job.baseEtag
+    let uncertain = job.state === 'uncertain'
+    const deciding = job.reason === 'choose_google' || job.reason === 'choose_local'
+    if (row.blockedReason && !(deciding && row.blockedReason === 'concurrent_change') && !(uncertain && row.blockedReason === 'remote_mutation_uncertain')) return block(row.blockedReason)
+    if (differences(snapshot(db, row), local).length) return block('local_version_changed')
+    if (job.masterId && !master) return block('remote_instance_unresolved')
+    if (master && master.dirty && !master.blockedReason) return
+    operation({ attempts: job.attempts + 1 })
+    const identity = (item: GEventItem) => !!id && item?.id === id && !collision(db, row, id) &&
+      (master ? matchesInstance(master, job.originalStart!, item) : !item.recurringEventId && !item.originalStartTime)
+    const finish = (item?: GEventItem, data?: Version) => db.transaction(() => {
+      if (data) applyVersion(db, row.id, data)
+      db.update(events).set({ dirty: false, blockedReason: null, providerEventId: id,
+        etag: item?.etag ?? row.etag, icalUid: item?.iCalUID ?? row.icalUid,
+        googleColorId: item ? item.colorId ?? null : row.googleColorId,
+        remoteUpdatedAt: item?.updated ?? row.remoteUpdatedAt }).where(event).run()
+      operation({ state: 'done', reason: null, lastError: null, nextAttemptAt: null })
+    })
+    const markUncertain = () => db.transaction(() => {
+      operation({ state: 'uncertain', reason: 'remote_mutation_uncertain', remoteId: id })
+      db.update(events).set({ blockedReason: 'remote_mutation_uncertain' }).where(event).run()
+    })
+    const mapped = (item: GEventItem) => {
+      const m = gItemToMapped(item, cal.googleZone ?? row.tz)
+      return m && version(m, !fields.includes('assignments') && item.extendedProperties?.private?.osl_people === undefined
+        ? local.personIds : m.personIds)
     }
-    const calendarId = cal.googleCalendarId!
-    const deleting = row.deletedAt || row.status === 'cancelled'
-    let id = row.providerEventId
-    if (row.recurringEventId) {
-      if (!master) return block('remote_instance_unresolved')
-      if (!master.providerEventId && master.dirty) return
-      let match
-      try {
-        match = await resolveInstance(client, calendarId, master, row, valid)
-      } catch (error) {
-        const status = httpStatus(error)
-        if (valid() && (status === 404 || status === 410)) return block('remote_instance_unresolved')
-        throw error
+    let submitted = false
+    try {
+      let remote: GEventItem | undefined
+      if (master) {
+        const result = await resolveInstance(client, calendarId, master, row, valid)
+        if (!result || !valid()) return
+        if ('reason' in result) return block(result.reason)
+        const live = db.select().from(events).where(eq(events.id, master.id)).get()
+        if (!live || live.deletedAt || live.blockedReason || live.updatedAt !== master.updatedAt ||
+          live.providerEventId !== master.providerEventId || collision(db, master, master.providerEventId!) ||
+          (id && id !== result.id)) return block('remote_instance_identity_conflict')
+        id = result.id
+        remote = result.item
       }
-      if (!match || !valid()) return
-      if ('reason' in match) return block(match.reason)
-      const live = db.select().from(events).where(eq(events.id, master.id)).get()
-      if (!live || live.deletedAt || live.blockedReason || live.updatedAt !== master.updatedAt ||
-          live.providerEventId !== master.providerEventId || collision(db, master, master.providerEventId!)) {
-        return block('remote_instance_identity_conflict')
-      }
-      id = match.id
-    }
-    if (id && collision(db, row, id)) return block('remote_instance_identity_conflict')
-    if (!valid()) return
-    if (deleting) {
-      if (id) {
+      if (!id || collision(db, row, id)) return block('remote_instance_identity_conflict')
+      const target = { calendarId, eventId: id }
+      if (!master && (uncertain || (!creating && (!etag || job.reason === 'compare' || deciding)))) {
         try {
-          const result = await mutate(() => client.events.delete({ calendarId, eventId: id! },
-            { retry: false, headers: row.etag ? { 'If-Match': row.etag } : {} }))
-          const body = result.data as unknown as GEventItem | undefined
-          if (!valid() || (result.status !== 204 && !body?.id) || (body && Object.keys(body).length &&
-            (body.id !== id || (master && !matchesInstance(master, row.originalStartAt!, body))))) {
-            return block('remote_mutation_uncertain')
-          }
-        } catch (err) {
-          const status = httpStatus(err)
-          if (status !== 404 && status !== 410) throw err
-          if (master) return block('remote_instance_unresolved')
+          remote = (await client.events.get(target, { retry: false })).data
+          if (!remote && valid()) return block('remote_unavailable')
+        } catch (error) {
+          // Only a client-chosen insert ID can be submitted again after an authoritative miss.
+          if (!valid()) return
+          if (!creating || httpStatus(error) !== 404 || job.reason === 'inconsistent_response') throw error
+          uncertain = false
+          db.update(events).set({ blockedReason: null }).where(event).run()
         }
+        if (!valid()) return
       }
-      if (!valid() || (id && collision(db, row, id))) return block('remote_mutation_uncertain')
-      finishRow(row, { providerEventId: id })
-      return
-    }
-    const resource = rowToGResource({ ...row, personIds: personIdsFor(row.id) })
-    if (master && id) {
-      delete (resource as Record<string, unknown>).recurrence
-      const result = await mutate(() => client.events.patch({ calendarId, eventId: id!, requestBody: resource },
-        { retry: false, headers: row.etag ? { 'If-Match': row.etag } : {} }))
-      if (!valid() || result.data?.id !== id || result.data.status === 'cancelled' ||
-          !matchesInstance(master, row.originalStartAt!, result.data) || collision(db, row, id)) {
-        return block('remote_mutation_uncertain')
-      }
-      finishRow(row, { providerEventId: id, etag: result.data.etag ?? null })
-      return
-    }
-
-    // 3. Creates
-    if (!row.providerEventId) {
-      const res = await client.events.insert({ calendarId, requestBody: resource })
-      if (!valid() || !res.data.id || collision(db, row, res.data.id)) return block('remote_mutation_uncertain')
-      finishRow(row, {
-        providerEventId: res.data.id ?? null,
-        etag: res.data.etag ?? null,
-        icalUid: res.data.iCalUID ?? null
-      })
-      return
-    }
-
-    // 4. Updates
-    const res = await client.events.patch(
-      { calendarId, eventId: row.providerEventId, requestBody: resource },
-      row.etag ? { headers: { 'If-Match': row.etag } } : undefined
-    )
-    if (!valid() || res.data.id !== id) return block('remote_mutation_uncertain')
-    finishRow(row, { etag: res.data.etag ?? null })
-  }
-
-  /** 412: someone changed the event remotely while we held a local edit. Last writer wins. */
-  async function resolveConflict(cal: typeof calendars.$inferSelect, row: EventRow): Promise<void> {
-    const client = sync.api(cal.googleAccountId!)
-    const remote = await client.events.get({ calendarId: cal.googleCalendarId!, eventId: row.providerEventId! })
-    if (!current(db, cal, true) || deps.paused?.()) return
-    if (remote.data.status === 'cancelled' || remote.data.id !== row.providerEventId) {
-      db.update(events).set({ blockedReason: 'remote_series_cancelled' }).where(eq(events.id, row.id)).run()
-      return
-    }
-    const remoteUpdated = remote.data.updated ? DateTime.fromISO(remote.data.updated) : null
-    const localUpdated = DateTime.fromISO(row.updatedAt)
-
-    if (remoteUpdated && remoteUpdated > localUpdated) {
-      // remote wins: drop the local edit, let the next pull apply the remote state
-      finishRow(row, { etag: null })
-      db.update(calendars).set({ syncToken: null }).where(eq(calendars.id, cal.id)).run()
-      deps.onConflict(row.title)
-    } else {
-      // local wins: retry with the fresh etag
-      db.update(events).set({ etag: remote.data.etag ?? null }).where(eq(events.id, row.id)).run()
-    }
-  }
-
-  /** Returns true if any row was pushed (i.e. remote state changed). */
-  async function drain(): Promise<boolean> {
-    const googleCals = db
-      .select()
-      .from(calendars)
-      .where(and(activeCalendar, eq(calendars.provider, 'google')))
-      .all()
-    if (googleCals.length === 0) return false
-
-    let pushedAny = false
-    const nowMs = DateTime.utc().toMillis()
-    for (const cal of googleCals) {
-      if (!editable(cal)) continue
-      const dirtyRows = db
-        .select()
-        .from(events)
-        .where(and(eq(events.calendarId, cal.id), eq(events.dirty, true), isNull(events.blockedReason)))
-        .orderBy(asc(events.updatedAt))
-        .all()
-      // masters before exceptions so new series get provider ids first
-      dirtyRows.sort((a, b) => Number(a.recurringEventId !== null) - Number(b.recurringEventId !== null))
-
-      for (const row of dirtyRows) {
-        if (deps.paused?.()) return pushedAny
-        const retry = retries.get(row.id)
-        if (retry && retry.nextAtMs > nowMs) continue
-        try {
-          await pushRow(cal, row)
-          pushedAny = true
-        } catch (err) {
-          const status = httpStatus(err)
-          if (deps.paused?.() || !current(db, cal, true)) return pushedAny
-          if (status === 412 && row.recurringEventId) {
-            db.update(events).set({ blockedReason: 'remote_instance_identity_conflict' }).where(eq(events.id, row.id)).run()
-          } else if (status === 412) {
-            if (deps.paused?.()) return pushedAny
-            await resolveConflict(cal, row).catch(() => undefined)
-            pushedAny = true
-          } else {
-            const attempts = (retry?.attempts ?? 0) + 1
-            const backoffMs = Math.min(2 ** attempts * 30_000, 30 * 60_000)
-            retries.set(row.id, { attempts, nextAtMs: nowMs + backoffMs })
-            db.update(calendars)
-              .set({ syncError: 'Google calendar write failed' })
-              .where(eq(calendars.id, cal.id))
-              .run()
-            if (status === 401 || status === 403 || status === 429) break // stop hammering this calendar
-          }
+      if (remote) {
+        if (!identity(remote)) return block('remote_instance_identity_conflict')
+        if (remote.status === 'cancelled') {
+          if (deleting && uncertain && job.remoteId === id) return finish()
+          return block('remote_series_cancelled')
         }
+        const value = mapped(remote)
+        if (!value || !remote.etag) return block('remote_instance_unresolved')
+        if (deciding) {
+          if (!job.remote || job.masterId || value.rrule || remote.etag !== JSON.parse(job.remote).etag) {
+            return block('concurrent_change', value, remote.etag)
+          }
+          if (job.reason === 'choose_google') {
+            db.transaction(() => {
+              db.update(events).set({ deletedAt: null, status: 'confirmed' }).where(event).run()
+              finish(remote, value)
+            })
+            return
+          }
+          db.transaction(() => {
+            db.update(events).set({ blockedReason: null }).where(event).run()
+            operation({ baseline: JSON.stringify(value), baseEtag: remote!.etag, reason: null })
+          })
+        }
+        const outstanding = differences(value, local).filter(f => fields.includes(f))
+        if (uncertain) {
+          if (!deleting && !outstanding.length && (!creating || remote.extendedProperties?.private?.osl_operation === job.id)) {
+            return finish(remote, value)
+          }
+          return block('remote_mutation_uncertain')
+        }
+        if (!deleting && !outstanding.length) return finish(remote, value)
+        const changed = differences(base, value)
+        if (!deciding && ((deleting && (changed.length || (etag && etag !== remote.etag))) ||
+            (!deleting && outstanding.some(f => changed.includes(f))))) {
+          return block('concurrent_change', value, remote.etag)
+        }
+        etag = remote.etag
       }
+      if (!valid()) return
+      if (!creating && !deleting && !fields.length && !uncertain) return finish()
+      if (deciding && !remote) return block('remote_unavailable')
+      if (!creating && !etag) return block('remote_instance_unresolved')
+      const headers: Record<string, string> = etag && !creating ? { 'If-Match': etag } : {}
+      const opts = { retry: false, headers }
+      const body = creating ? { ...rowToGResource(local), id,
+        extendedProperties: { private: { osl_operation: job.id, osl_people: local.personIds.join(',') } } }
+        : patch(local, fields, base, !!master)
+      // Persist before crossing the network boundary. A process crash must lead to a read, never a blind replay.
+      operation({ state: 'uncertain', reason: 'interrupted', remoteId: id })
+      submitted = true
+      if (deleting) {
+        const response = await client.events.delete(target, opts)
+        const data = response.data as unknown as GEventItem | undefined
+        if (!valid() || collision(db, row, id) || response.status !== 204 || (data && Object.keys(data).length)) return markUncertain()
+        return finish()
+      }
+      const response = creating
+        ? await client.events.insert({ calendarId, requestBody: body }, opts)
+        : await client.events.patch({ ...target, requestBody: body }, opts)
+      const item = response.data
+      const value = valid() && identity(item) && item.etag && item.status !== 'cancelled' && mapped(item)
+      if (!value || differences(value, local).some(f => fields.includes(f)) ||
+          (creating && item.extendedProperties?.private?.osl_operation !== job.id)) {
+        markUncertain()
+        operation({ reason: 'inconsistent_response' })
+        return
+      }
+      finish(item, value)
+    } catch (error) {
+      const status = httpStatus(error)
+      if (!valid()) {
+        if (submitted) markUncertain()
+        return
+      }
+      if (status === 404 || status === 410) return block(master ? 'remote_instance_unresolved' : 'remote_unavailable')
+      if (status === 412 && submitted && !creating) {
+        operation({ state: 'pending', reason: 'compare', nextAttemptAt: null })
+        return
+      }
+      const { next, message, limited } = retry(error, job.attempts)
+      if (submitted && (!status || status >= 500 || status === 409 || status === 408)) markUncertain()
+      else if (status === 400 || status === 422) return block('invalid_request')
+      else operation({ state: uncertain ? 'uncertain' : 'pending' })
+      operation({ nextAttemptAt: next, lastError: message })
+      if (status === 403 && !limited) {
+        db.update(calendars).set({ writesPaused: true, generation: cal.generation + 1, syncError: message })
+          .where(eq(calendars.id, cal.id)).run()
+        return
+      }
+      if (limited || status === 401) db.update(calendars).set({ retryAt: next, syncError: message })
+        .where(eq(calendars.id, cal.id)).run()
     }
-    return pushedAny
   }
 
+  const running = new Map<string, Promise<boolean>>()
+  async function processCalendar(cal: Binding) {
+    const now = new Date().toISOString()
+    if (!editable(cal) || (cal.retryAt && cal.retryAt > now)) return false
+    const jobs = db.select().from(queue).where(and(eq(queue.calendarId, cal.id), eq(queue.entity, 'event'),
+      inArray(queue.state, ['pending', 'uncertain']), or(isNull(queue.nextAttemptAt), lte(queue.nextAttemptAt, now))))
+      .orderBy(asc(queue.createdAt)).all()
+    jobs.sort((a, b) => Number(!!a.masterId) - Number(!!b.masterId))
+    for (const job of jobs) {
+      if (deps.paused?.() || !current(db, cal, true)) break
+      if ((db.select().from(calendars).where(eq(calendars.id, cal.id)).get()?.retryAt ?? '') > now) break
+      await push(cal, job)
+    }
+    return jobs.length > 0
+  }
+
+  async function drain(only?: Binding) {
+    const list = only ? [only] : db.select().from(calendars).where(and(activeCalendar, eq(calendars.provider, 'google'))).all()
+    let changed = false
+    for (const cal of list) {
+      let work = running.get(cal.id)
+      if (!work) {
+        work = processCalendar(cal).finally(() => running.delete(cal.id))
+        running.set(cal.id, work)
+      }
+      changed = await work || changed
+    }
+    return changed
+  }
   return { drain }
 }
 

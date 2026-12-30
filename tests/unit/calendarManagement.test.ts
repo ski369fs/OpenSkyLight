@@ -83,8 +83,9 @@ async function edit(moved = false, remove = false, zone = 'Asia/Jerusalem') {
   const req = { id: occ.eventId, scope: 'this' as const, occurrenceStart: occ.occurrenceStart }
   if (remove) events.remove(req)
   else events.update({ ...req, changes: { title: 'Local edit' } })
-  remote.instances.mockResolvedValue({ data: { items: [instance] } })
-  remote.patch.mockResolvedValue({ data: { ...instance, etag: 'new' } })
+  const target = moved ? instance : { ...instance, summary: master.summary, start: instance.originalStartTime, end: { date: '2026-12-31' } }
+  remote.instances.mockResolvedValue({ data: { items: [target] } })
+  remote.patch.mockResolvedValue({ data: { ...target, summary: 'Local edit', etag: 'new' } })
   remote.delete.mockResolvedValue({ status: 204 })
 }
 function noWrites() {
@@ -109,9 +110,9 @@ it.each(['2026-03-27T10:00:00+03:00', '2026-10-25T10:00:00+02:00', '2027-01-01T0
   await pull({ ...master, start, end: { dateTime: time.plus({ hours: 1 }).toISO() } })
   const row = handle.sqlite.prepare("SELECT id FROM events WHERE provider_event_id='series'").pluck().get() as string
   events.update({ id: row, scope: 'this', occurrenceStart: dt, changes: { title: 'Local edit' } })
-  const moved = { ...instance, originalStartTime: { dateTime: time.toUTC().toISO() } }
+  const moved = { ...instance, summary: master.summary, originalStartTime: { dateTime: time.toUTC().toISO() } }
   remote.instances.mockResolvedValue({ data: { items: [moved] } })
-  remote.patch.mockResolvedValue({ data: moved })
+  remote.patch.mockResolvedValue({ data: { ...moved, summary: 'Local edit', etag: 'new' } })
   await drain()
   expect(exception()).toMatchObject({ dirty: 0, provider_event_id: 'opaque' })
 })
@@ -308,6 +309,12 @@ it.each([false, true])('uses optional PIN for administration only, rejects compa
   const table = buildChannelTable(services)
   const dash = { gate: 'pin' } as const
   const phone = { gate: 'none' } as const
+  const resolve = vi.spyOn(catalog, 'resolve').mockImplementation(() => {})
+  const choice = { id: '0194d162-1234-7def-8012-000000000010', revision: 1, choice: 'google' } as const
+  expect(COMPANION_CHANNELS.has('google:resolve')).toBe(false)
+  expect((await dispatch(services, table, 'google:resolve', choice, phone)).ok).toBe(false)
+  expect((await dispatch(services, table, 'google:resolve', choice, dash)).ok).toBe(!pin)
+  expect(resolve).toHaveBeenCalledTimes(pin ? 0 : 1)
   const pref = { id: 'g', visible: true }
   expect((await dispatch(services, table, 'calendars:preferences', pref, dash)).ok).toBe(true)
   expect((await dispatch(services, table, 'calendars:preferences', { id: 'g', color: '#123456' }, dash)).ok).toBe(true)
@@ -336,6 +343,7 @@ it.each([false, true])('uses optional PIN for administration only, rejects compa
   expect((await dispatch(services, table, 'events:update', patch, dash)).ok).toBe(false)
   expect((await dispatch(services, table, 'events:create', { calendarId: 'g', title: 'Stale', ...range, allDay: false, tz: 'UTC', personIds: [] }, dash)).ok).toBe(false)
   gate.abort()
+  expect((await dispatch(services, table, 'google:resolve', choice, dash)).ok).toBe(false)
   expect((await dispatch(services, table, 'calendars:preferences', pref, dash)).ok).toBe(false)
 })
 
@@ -355,7 +363,7 @@ it('upgrades schema 4 without merging calendar or event collisions and preserves
   old.close()
   handle = openDatabase(join(dir, 'v4.db'))
   const service = createCalendarService(handle.db)
-  expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(5)
+  expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(6)
   expect(service.manage().filter(c => c.quarantined)).toHaveLength(2)
   expect(service.manage().find(c => c.id === 'g')).toMatchObject({ conflicts: 1, pending: 1, enabled: true })
   await createDiscovery(handle.db, auth, sync, signal).refresh()
@@ -386,7 +394,7 @@ it.each([404, 410])('preserves an unavailable occurrence after lookup status %s 
 })
 
 it('requires a valid deletion acknowledgement before clearing a pending operation', async () => {
-  await edit(false, true)
+  await edit(true, true)
   remote.delete.mockResolvedValueOnce({ status: 200, data: {} })
   await drain()
   await drain()

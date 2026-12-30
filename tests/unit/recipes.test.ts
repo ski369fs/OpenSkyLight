@@ -71,7 +71,7 @@ it('migrates a released schema 2 without changing original recipes or meal slots
   runMigrations(sql)
   const api = createRecipeService(sql, () => signal, vi.fn())
   expect(api.get('a').title).toBe('Soup')
-  expect(sql.pragma('user_version', { simple: true })).toBe(5)
+  expect(sql.pragma('user_version', { simple: true })).toBe(6)
   expect(sql.prepare('SELECT recipe_id FROM meal_slots').pluck().get()).toBe('a')
   expect(sql.pragma('integrity_check', { simple: true })).toBe('ok')
   expect(sql.pragma('foreign_key_check')).toEqual([])

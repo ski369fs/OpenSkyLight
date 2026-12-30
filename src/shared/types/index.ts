@@ -24,7 +24,17 @@ export interface PersonUpdateInput {
 
 export type CalendarProvider = 'local' | 'google' | 'ics'
 
+export interface CalendarConflict {
+  id: string
+  revision: number
+  title: string
+  local: string
+  google: string
+  deletion: boolean
+}
 export interface ManagedCalendar extends CalendarDto {
+  review: CalendarConflict[]
+  retryMessage: string | null
   enabled: boolean
   allowEditing: boolean
   accessRole: string | null

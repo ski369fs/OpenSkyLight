@@ -74,6 +74,7 @@ const PARENT_GATED: Set<IpcChannel> = new Set([
   'google:cancel',
   'google:connect',
   'google:disconnect',
+  'google:resolve',
   'google:configure',
   'google:catalog',
   'google:refresh',
@@ -113,6 +114,7 @@ const MUTATION_DOMAINS: Partial<Record<IpcChannel, MutationDomain>> = {
   'events:delete': 'events',
   'google:confirm': 'calendars',
   'google:disconnect': 'calendars',
+  'google:resolve': 'calendars',
   'google:configure': 'calendars',
   'calendars:preferences': 'calendars',
   'calendars:default': 'settings',
@@ -307,6 +309,11 @@ export function buildChannelTable(services: Services): ChannelTable {
   })
   handle('google:catalog', null, () => services.calendars.manage())
   handle('google:refresh', null, () => services.syncManager.refreshCalendars())
+  handle('google:resolve', z.strictObject({ id: z.string().uuid(), revision: z.number().int().positive(),
+    choice: z.enum(['local', 'google']) }), req => {
+    services.calendars.resolve(req)
+    services.syncManager.syncNow()
+  })
   handle('google:configure', s.googleManagementSchema, req => {
     services.calendars.configure(req)
     if ('enabled' in req && req.enabled || 'resume' in req) services.syncManager.syncNow()

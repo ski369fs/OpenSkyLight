@@ -62,6 +62,8 @@ export const calendars = sqliteTable('calendars', {
   icsLastModified: text('ics_last_modified'),
   lastSyncedAt: text('last_synced_at'),
   syncError: text('sync_error'),
+  retryAt: text('retry_at'),
+  failures: integer('failures').notNull().default(0),
   deletedAt: text('deleted_at')
 })
 
@@ -114,14 +116,26 @@ export const syncOutbox = sqliteTable('sync_outbox', {
   id: text('id').primaryKey(),
   entity: text('entity').notNull().default('event'),
   entityId: text('entity_id').notNull(),
-  op: text('op', { enum: ['create', 'update', 'delete'] }).notNull(),
+  op: text('op', { enum: ['create', 'update', 'delete', 'unknown'] }).notNull(),
+  accountId: text('account_id'),
+  calendarId: text('calendar_id'),
+  remoteCalendar: text('remote_calendar'),
+  remoteId: text('remote_id'),
+  masterId: text('master_id'),
+  originalStart: text('original_start'),
+  baseline: text('baseline'),
+  fields: text('fields'),
+  remote: text('remote'),
+  state: text('state').notNull().default('blocked'),
+  reason: text('reason').default('legacy_unverified'),
+  revision: integer('revision').notNull().default(1),
   payload: text('payload').notNull(), // JSON snapshot
   baseEtag: text('base_etag'),
   attempts: integer('attempts').notNull().default(0),
   nextAttemptAt: text('next_attempt_at'),
   lastError: text('last_error'),
   createdAt: text('created_at').notNull()
-})
+}, t => [index('outbox_event').on(t.entityId, t.state), index('outbox_due').on(t.calendarId, t.state, t.nextAttemptAt)])
 
 export const chores = sqliteTable('chores', {
   id: text('id').primaryKey(),

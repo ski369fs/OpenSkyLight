@@ -1,10 +1,12 @@
+import { collision } from '../sync/googleInstance'
+import { differences, snapshot, type Job, type Version } from '../sync/pending'
 import { activeCalendar, editable, paint, pending, readable, writable } from './calendarPolicy'
 import { createSettingsService } from './settingsService'
 import { currentBinding } from './calendarBinding'
 import { and, sql, asc, eq, isNull } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { AppDb } from '../db/client'
-import { calendars, events } from '../db/schema'
+import { calendars, events, syncOutbox as queue, people } from '../db/schema'
 import { uuidv7 } from '@shared/uuid'
 import { isoUtc } from '@shared/dates'
 import type { CalendarCreateInput, CalendarDto, CalendarUpdateInput } from '@shared/types'
@@ -49,10 +51,53 @@ export function createCalendarService(db: AppDb) {
     return toDto(created)
   }
 
+  function conflict(job: Job) {
+    if (job.state !== 'blocked' || job.reason !== 'concurrent_change' || !job.remote || !job.remoteId ||
+        job.masterId || !['update','delete'].includes(job.op)) return
+    const row = db.select().from(events).where(eq(events.id, job.entityId)).get()
+    if (!row?.dirty || row.blockedReason !== job.reason || row.calendarId !== job.calendarId ||
+        row.providerEventId !== job.remoteId || row.rrule || row.recurringEventId || collision(db, row, job.remoteId)) return
+    const local: Version = JSON.parse(job.payload)
+    const { value, etag }: { value: Version; etag: string } = JSON.parse(job.remote)
+    if (!etag || value.rrule || differences(local, snapshot(db, row)).length) return
+    return { local, value, etag }
+  }
+
+  function resolve(input: { id: string; revision: number; choice: 'local' | 'google' }) {
+    db.transaction(tx => {
+      const job = tx.select().from(queue).where(eq(queue.id, input.id)).get()
+      const c = job?.calendarId && tx.select().from(calendars).where(and(activeCalendar, eq(calendars.id, job.calendarId))).get()
+      if (!job || !c || !editable(c) || c.googleAccountId !== job.accountId || c.googleCalendarId !== job.remoteCalendar ||
+          job.revision !== input.revision || !conflict(job)) throw invalid('Refresh this calendar before reviewing changes')
+      // Re-read the remote version in the worker before applying either decision.
+      tx.update(queue).set({ state: 'pending', reason: 'choose_' + input.choice, revision: job.revision + 1,
+        nextAttemptAt: null, lastError: null }).where(eq(queue.id, job.id)).run()
+    })
+  }
+
+  function describe(v: Version) {
+    const names = db.select().from(people).all().filter(p => v.personIds.includes(p.id)).map(p => p.name)
+    const date = (iso: string) => DateTime.fromISO(iso, { zone: v.tz }).toFormat(v.allDay ? 'MMM d, yyyy' : 'MMM d, yyyy HH:mm')
+    return [v.title, date(v.startAt) + ' – ' + date(v.endAt) + ' ' + v.tz, v.location, v.description, names.join(', ')].filter(Boolean).join('\n')
+  }
+
+  function status(c: typeof calendars.$inferSelect) {
+    const jobs = db.select().from(queue).where(and(eq(queue.calendarId, c.id), eq(queue.entity, 'event'),
+      sql`${queue.state} <> 'done'`)).all()
+    const review = editable(c) ? jobs.flatMap(job => {
+      if (job.accountId !== c.googleAccountId || job.remoteCalendar !== c.googleCalendarId) return []
+      const pair = conflict(job)
+      if (!pair) return []
+      return [{ id: job.id, revision: job.revision, title: pair.local.title, deletion: job.op === 'delete',
+        local: describe(pair.local), google: describe(pair.value) }]
+    }) : []
+    return { review, retryMessage: jobs.find(j => j.lastError && j.state !== 'blocked')?.lastError ?? null }
+  }
+
   function manage() {
     return db.select().from(calendars).where(and(currentBinding, eq(calendars.provider, 'google'), isNull(calendars.deletedAt)))
       .orderBy(asc(calendars.name)).all().map(c => ({
-        ...toDto(c), ...pending(db, c.id), enabled: c.enabled, allowEditing: c.allowEditing, accessRole: c.accessRole,
+        ...toDto(c), ...status(c), ...pending(db, c.id), enabled: c.enabled, allowEditing: c.allowEditing, accessRole: c.accessRole,
         available: readable(c.accessRole) && !c.quarantined, quarantined: c.quarantined, googleHidden: c.googleHidden,
         isNew: c.isNew, writesPaused: c.writesPaused, metadataAt: c.metadataAt, lastSyncedAt: c.lastSyncedAt, syncError: c.syncError
       }))
@@ -118,7 +163,7 @@ export function createCalendarService(db: AppDb) {
     })
   }
 
-  return { manage, configure, preferences, setDefault, list, create, update, remove }
+  return { resolve, manage, configure, preferences, setDefault, list, create, update, remove }
 }
 
 export type CalendarService = ReturnType<typeof createCalendarService>

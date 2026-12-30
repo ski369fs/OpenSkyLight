@@ -288,6 +288,50 @@ const MIGRATIONS: string[] = [
           SELECT calendar_id,recurring_event_id,julianday(original_start_at) FROM events WHERE recurring_event_id IS NOT NULL
           GROUP BY calendar_id,recurring_event_id,julianday(original_start_at) HAVING count(*)>1)
       )));
+  `,
+  // 006 — Keep legacy payloads intact. A dirty flag cannot establish the outcome of an earlier request.
+  `
+  ALTER TABLE sync_outbox ADD COLUMN account_id TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN calendar_id TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN remote_calendar TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN remote_id TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN master_id TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN original_start TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN baseline TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN fields TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN remote TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN state TEXT NOT NULL DEFAULT 'blocked';
+  ALTER TABLE sync_outbox ADD COLUMN reason TEXT DEFAULT 'legacy_unverified';
+  ALTER TABLE sync_outbox ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE calendars ADD COLUMN retry_at TEXT;
+  ALTER TABLE calendars ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX outbox_event ON sync_outbox(entity_id,state);
+  CREATE INDEX outbox_due ON sync_outbox(calendar_id,state,next_attempt_at);
+  UPDATE sync_outbox SET
+    calendar_id=(SELECT calendar_id FROM events WHERE id=entity_id),
+    remote_id=(SELECT provider_event_id FROM events WHERE id=entity_id),
+    master_id=(SELECT recurring_event_id FROM events WHERE id=entity_id),
+    original_start=(SELECT original_start_at FROM events WHERE id=entity_id)
+    WHERE entity='event';
+  UPDATE sync_outbox SET account_id=(SELECT google_account_id FROM calendars WHERE id=calendar_id),
+    remote_calendar=(SELECT google_calendar_id FROM calendars WHERE id=calendar_id)
+    WHERE entity='event';
+  INSERT INTO sync_outbox(id,entity_id,op,payload,base_etag,created_at,account_id,calendar_id,remote_calendar,
+    remote_id,master_id,original_start,state,reason)
+  SELECT lower(hex(randomblob(16))),e.id,'unknown',
+    json_object('title',e.title,'description',e.description,'location',e.location,'startAt',e.start_at,
+      'endAt',e.end_at,'tz',e.tz,'allDay',e.all_day,'rrule',e.rrule,'exdates',e.exdates,'rdates',e.rdates,
+      'deletedAt',e.deleted_at,'status',e.status,'personIds',(SELECT json_group_array(person_id) FROM event_people WHERE event_id=e.id)),
+    e.etag,e.updated_at,c.google_account_id,c.id,c.google_calendar_id,e.provider_event_id,e.recurring_event_id,
+    e.original_start_at,'blocked',coalesce(e.blocked_reason,'legacy_unverified')
+  FROM events e JOIN calendars c ON c.id=e.calendar_id WHERE e.dirty=1 AND c.provider='google'
+    AND NOT EXISTS(SELECT 1 FROM sync_outbox WHERE entity='event' AND entity_id=e.id);
+  CREATE TRIGGER preserve_google_conflict AFTER UPDATE OF blocked_reason ON events
+  WHEN NEW.blocked_reason IS NOT NULL AND NEW.dirty=1
+  BEGIN
+    UPDATE sync_outbox SET state='blocked',reason=NEW.blocked_reason WHERE entity='event'
+      AND entity_id=NEW.id AND state NOT IN ('done','blocked','uncertain');
+  END;
   `
 ]
 

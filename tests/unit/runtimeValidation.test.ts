@@ -69,7 +69,7 @@ it('retains committed rows and schema across reopen and rolls back foreign key f
     handle = openDatabase(path)
     expect(createPeopleService(handle.db).list()).toEqual([person])
     expect(handle.sqlite.prepare('SELECT * FROM sqlite_master ORDER BY name').all()).toEqual(schema)
-    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(5)
+    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(6)
     expect(handle.sqlite.pragma('foreign_keys', { simple: true })).toBe(1)
     expect(handle.sqlite.pragma('foreign_key_check')).toEqual([])
     expect(handle.sqlite.pragma('integrity_check', { simple: true })).toBe('ok')

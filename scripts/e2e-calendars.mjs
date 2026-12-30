@@ -9,7 +9,7 @@ try {
   const initial = await launchApp({ userData })
   await initial.app.close()
   const db = new Database(join(userData, 'openskylight.db'))
-  assert.equal(db.pragma('user_version', { simple: true }), 5)
+  assert.equal(db.pragma('user_version', { simple: true }), 6)
   db.exec(`
     INSERT INTO google_accounts(id,email,is_primary) VALUES('owner','household@example.invalid',1);
     INSERT INTO calendars(id,provider,name,google_account_id,google_calendar_id,google_bg,enabled,visible,access_role,
@@ -33,6 +33,16 @@ try {
       enabled, i === 2 ? 0 : enabled, role, Number(i === 1))
   })
   db.exec("UPDATE calendars SET sync_error='Calendar synchronization failed' WHERE id='demo-4'")
+  const local = { title: 'Team practice', location: 'North court', startAt: '2027-01-14T15:00:00Z',
+    endAt: '2027-01-14T16:00:00Z', tz: 'Asia/Jerusalem', allDay: false, description: 'Bring water',
+    personIds: [], rrule: null, rdates: null, exdates: null }
+  db.prepare(`INSERT INTO events(id,calendar_id,provider_event_id,title,location,start_at,end_at,tz,description,
+    created_at,updated_at,dirty,blocked_reason) VALUES('practice','demo-1','abc123',?,?,?,?,?,?,'x','x',1,'concurrent_change')`)
+    .run(local.title, local.location, local.startAt, local.endAt, local.tz, local.description)
+  db.prepare(`INSERT INTO sync_outbox(id,entity_id,op,payload,created_at,calendar_id,remote_id,account_id,remote_calendar,
+    remote,state,reason,fields) VALUES('0194d162-1234-7def-8012-000000000010','practice','update',?,'x','demo-1','abc123',
+    'owner','remote-1',?,'blocked','concurrent_change','["location"]')`)
+    .run(JSON.stringify(local), JSON.stringify({ value: { ...local, location: 'West gym' }, etag: 'fixture' }))
   db.close()
   const { app, page } = running = await launchApp({ userData })
   page.setDefaultTimeout(8000)
@@ -59,7 +69,7 @@ try {
   await button('Settings').click()
   await button('Calendars').click()
   await toggle('Sync Family plans').waitFor()
-  await page.getByText(/1 pending/).waitFor()
+  await toggle('Sync Family plans').locator('..').getByText(/1 pending/).waitFor()
   const manager = page.getByRole('region', { name: 'Manage calendars' })
   const namesInView = () => manager.getByRole('switch', { name: /^Sync / }).evaluateAll(nodes =>
     nodes.map(node => node.getAttribute('aria-label').slice(5)))
@@ -80,6 +90,17 @@ try {
       assert.ok(a.x === b.x && a.height >= 44)
     }
   }
+  await button('Details for Basketball').click()
+  await button('Review conflict · Team practice').waitFor()
+  await snap('manage-status', 1920, 1080)
+  await snap('manage-status', 1280, 800)
+  await button('Review conflict · Team practice').click()
+  await page.getByText(/North court/).waitFor()
+  await page.getByText(/West gym/).waitFor()
+  await snap('conflict', 1920, 1080)
+  await snap('conflict', 1280, 800)
+  await button('Keep Google version').click()
+  await button('Details for Basketball').click()
   await button('Enabled').click()
   assert.equal((await namesInView()).length, 6)
   await button('Disabled').click()

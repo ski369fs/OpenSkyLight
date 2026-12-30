@@ -1,3 +1,4 @@
+import { retry } from './retry'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { uuidv7 } from '@shared/uuid'
@@ -103,8 +104,8 @@ export function createDiscovery(db: AppDb, auth: GoogleAuth, google: GoogleSync,
     if (!force && Date.now() < next) return
     const task = reconcile(id).then(() => {
       if (last === id) { failures = 0; next = Date.now() + interval }
-    }).catch(() => {
-      if (last === id && !signal().aborted) retryAt = Date.now() + Math.min(1800000, 60000 * 2 ** failures++)
+    }).catch(error => {
+      if (last === id && !signal().aborted) retryAt = Date.parse(retry(error, ++failures).next)
       throw Error('Calendar refresh failed. Previous metadata retained.')
     }).finally(() => { if (running?.task === task) running = undefined })
     running = { id, task }

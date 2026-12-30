@@ -87,6 +87,7 @@ export type IpcContract = {
   'google:disconnect': { req: { accountId: string }; res: void }
   'google:catalog': { req: void; res: ManagedCalendar[] }
   'google:refresh': { req: void; res: void }
+  'google:resolve': { req: { id: string; revision: number; choice: 'local' | 'google' }; res: void }
   'google:configure': { req: { id: string; enabled?: boolean; allowEditing?: boolean; reviewed?: true; resume?: true }; res: void }
   'calendars:preferences': { req: { id: string; visible?: boolean; color?: string | null }; res: void }
   'calendars:default': { req: { id: string | null }; res: void }

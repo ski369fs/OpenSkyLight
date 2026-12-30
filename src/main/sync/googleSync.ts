@@ -2,7 +2,7 @@ import { calendar as createCalendarClient, type calendar_v3 } from '@googleapis/
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { DateTime } from 'luxon'
 import type { AppDb } from '../db/client'
-import { calendars, eventPeople, events, people } from '../db/schema'
+import { calendars, eventPeople, events, people, syncOutbox } from '../db/schema'
 import type { GoogleAuth } from './googleAuth'
 import { gItemToMapped, type GEventItem, type MappedEvent } from './googleMap'
 import { uuidv7 } from '@shared/uuid'
@@ -37,49 +37,57 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
     const permitted = () => current(db, cal) && !deps.signal?.().aborted
     if (!permitted()) return false
     const client = api(cal.googleAccountId, permitted)
-    const fullSync = !cal.syncToken
+    const originalToken = cal.syncToken
+    let fullSync = !originalToken
 
     const items: GEventItem[] = []
-    let pageToken: string | undefined
-    let nextSyncToken: string | undefined
-    try {
-      do {
-        const signal = deps.signal?.()
-        if (signal?.aborted) return false
-        const res = await client.events.list({
-          calendarId: cal.googleCalendarId,
-          singleEvents: false,
-          maxResults: 250,
-          pageToken,
-          ...(cal.syncToken
-            ? { syncToken: cal.syncToken }
-            : { timeMin: DateTime.utc().minus({ years: 1 }).toISO() })
-        }, { signal })
+    for (;;) {
+      const pages = new Set<string>()
+      const ids = new Set<string>()
+      let pageToken: string | undefined
+      try {
+        for (;;) {
+          if (!permitted()) return false
+          const { data } = await client.events.list({
+            calendarId: cal.googleCalendarId, singleEvents: false, showDeleted: true, maxResults: 250,
+            pageToken, ...(!fullSync && originalToken ? { syncToken: originalToken } : {})
+          }, { signal: deps.signal?.(), retry: false })
+          if (!permitted()) return false
+          if (!Array.isArray(data.items)) throw Error('Incomplete Google event page')
+          for (const item of data.items) {
+            if (!item?.id || ids.has(item.id) || (item.recurringEventId && !item.originalStartTime)) {
+              throw Error('Ambiguous Google event page')
+            }
+            ids.add(item.id)
+            items.push(item)
+          }
+          if (data.nextPageToken) {
+            pageToken = data.nextPageToken
+            if (typeof pageToken !== 'string' || pages.has(pageToken) || data.nextSyncToken || pages.size >= 1000) {
+              throw Error('Invalid Google pagination')
+            }
+            pages.add(pageToken)
+            continue
+          }
+          const token = data.nextSyncToken
+          if (typeof token !== 'string' || !token.trim()) throw Error('Missing Google sync token')
+          return db.transaction(tx => {
+            const live = tx.select().from(calendars).where(eq(calendars.id, cal.id)).get()
+            if (!permitted() || live?.syncToken !== originalToken) return false
+            const changed = applyItems(cal, items, fullSync)
+            tx.update(calendars).set({ syncToken: token, lastSyncedAt: isoUtc(DateTime.utc()),
+              syncError: null, retryAt: null, failures: 0 }).where(eq(calendars.id, cal.id)).run()
+            return changed
+          })
+        }
+      } catch (err) {
         if (!permitted()) return false
-        items.push(...((res.data.items ?? []) as GEventItem[]))
-        pageToken = res.data.nextPageToken ?? undefined
-        if (res.data.nextSyncToken) nextSyncToken = res.data.nextSyncToken
-      } while (pageToken)
-    } catch (err) {
-      if (httpStatus(err) === 410) {
-        if (!permitted() || fullSync) return false
-        // sync token expired — full resync
-        db.update(calendars).set({ syncToken: null }).where(eq(calendars.id, cal.id)).run()
-        return pullCalendar({ ...cal, syncToken: null })
+        if (fullSync || ![400, 410].includes(httpStatus(err) ?? 0)) throw err
+        // Keep the old token and cache until every replacement page validates.
+        items.length = 0
+        fullSync = true
       }
-      throw err
     }
-
-    const changed = applyItems(cal, items, fullSync)
-    db.update(calendars)
-      .set({
-        syncToken: nextSyncToken ?? cal.syncToken,
-        lastSyncedAt: isoUtc(DateTime.utc()),
-        syncError: null
-      })
-      .where(eq(calendars.id, cal.id))
-      .run()
-    return changed
   }
 
   /** Apply pulled items to the local store. Masters first, then exception instances. */
@@ -92,14 +100,21 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
     const mapped = items
       .map((item) => gItemToMapped(item, deviceTz))
       .filter((m): m is MappedEvent => m !== null)
+    if (mapped.length !== items.length || mapped.some(m => !DateTime.fromISO(m.startAt).isValid ||
+      !DateTime.fromISO(m.endAt).isValid || (m.recurringProviderId && (!m.originalStartAt || !DateTime.fromISO(m.originalStartAt).isValid)))) {
+      throw Error('Invalid Google event')
+    }
     const masters = mapped.filter((m) => !m.recurringProviderId)
     const exceptions = mapped.filter((m) => m.recurringProviderId)
 
     db.transaction((tx) => {
       const seen = new Set<string>()
+      const reserved = new Set(tx.select().from(syncOutbox).where(and(eq(syncOutbox.calendarId, cal.id),
+        eq(syncOutbox.op, 'create'))).all().filter(j => j.state !== 'done').map(j => j.remoteId))
 
       const upsertOne = (m: MappedEvent, recurringLocalId: string | null): void => {
         seen.add(m.providerEventId)
+        if (reserved.has(m.providerEventId)) return
         const [stored] = tx
           .select()
           .from(events)
@@ -176,6 +191,10 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
             })
             .run()
         }
+        if (existing && !m.personIds.length) {
+          changed = true
+          return
+        }
         const valid = m.personIds.filter((id) => knownPeople.has(id))
         tx.delete(eventPeople).where(eq(eventPeople.eventId, localId)).run()
         for (const personId of valid) tx.insert(eventPeople).values({ eventId: localId, personId }).run()
@@ -190,11 +209,11 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
           .from(events)
           .where(and(eq(events.calendarId, cal.id), eq(events.providerEventId, m.recurringProviderId!)))
           .all()
-        if (!master || master.deletedAt || master.blockedReason) continue // master outside our window — orphan instance, skip
+        if (!master || master.deletedAt || master.blockedReason) { seen.add(m.providerEventId); continue }
         upsertOne(m, master.id)
       }
 
-      // Full sync: anything we did not see no longer exists remotely
+      // Only an unfiltered, completely staged snapshot can retire clean cached rows.
       if (fullSync) {
         const stale = tx
           .select()

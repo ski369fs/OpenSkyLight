@@ -1,5 +1,6 @@
+import { enqueue, snapshot, version } from '../sync/pending'
 import { activeCalendar, editable, paint, palette } from './calendarPolicy'
-import { and, eq, inArray, isNull, lt } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars, eventPeople, events } from '../db/schema'
 import { uuidv7 } from '@shared/uuid'
@@ -182,7 +183,8 @@ export function createEventService(db: AppDb) {
       .from(events)
       .where(
         and(
-          inArray(events.calendarId, calIds), isNull(events.blockedReason),
+          inArray(events.calendarId, calIds),
+          or(isNull(events.blockedReason), eq(events.blockedReason, 'remote_mutation_uncertain')),
           isNull(events.deletedAt),
           isNull(events.recurringEventId),
           eq(events.status, 'confirmed'),
@@ -219,7 +221,7 @@ export function createEventService(db: AppDb) {
       const expanded = expandOccurrences(asMasterLike(master), exceptions, windowStart, windowEnd)
       for (const occ of expanded) {
         const row = rowById.get(occ.eventId)!
-        if (row.blockedReason || row.calendarId !== master.calendarId) continue
+        if ((row.blockedReason && row.blockedReason !== 'remote_mutation_uncertain') || row.calendarId !== master.calendarId) continue
         const c = byId.get(row.calendarId)!
         const rgb = paint(c, colors[row.googleColorId ?? master.googleColorId ?? ''])
         const personIds =
@@ -235,7 +237,7 @@ export function createEventService(db: AppDb) {
           end: occ.end,
           allDay: row.allDay,
           isRecurring: master.rrule !== null,
-          readOnly: !editable(c),
+          readOnly: !!row.blockedReason || !!master.blockedReason || !editable(c),
           ...(c.provider === 'google' ? { calendarColor: rgb.background, foreground: rgb.foreground } : {}),
           occurrenceStart: occ.occurrenceStart,
           personIds
@@ -285,6 +287,7 @@ export function createEventService(db: AppDb) {
         })
         .run()
       setPeople(tx, id, input.personIds)
+      enqueue(db, id, 'create', null)
     })
     return getEvent(id)!
   }
@@ -340,7 +343,7 @@ export function createEventService(db: AppDb) {
   }
 
   /** scope 'this': create or update an exception row for one occurrence. */
-  function upsertException(master: EventRow, occurrenceStartIso: string, changes: EventPatch): void {
+  function upsertException(master: EventRow, occurrenceStartIso: string, changes: EventPatch, deleting = false): void {
     const occStart = norm(occurrenceStartIso)
     db.transaction((tx) => {
       const [existing] = tx
@@ -388,6 +391,9 @@ export function createEventService(db: AppDb) {
         .run()
       const masterPeople = peopleFor([master.id]).get(master.id) ?? []
       setPeople(tx, id, changes.personIds ?? masterPeople)
+      enqueue(db, id, deleting ? 'delete' : 'update', version({
+        ...master, startAt: base.start, endAt: base.end, rrule: null, rdates: null, exdates: null
+      }, masterPeople))
     })
   }
 
@@ -457,6 +463,7 @@ export function createEventService(db: AppDb) {
         .run()
       const masterPeople = peopleFor([master.id]).get(master.id) ?? []
       setPeople(tx, id, changes.personIds ?? masterPeople)
+      enqueue(db, id, 'create', null)
     })
   }
 
@@ -491,7 +498,7 @@ export function createEventService(db: AppDb) {
         if (!row.recurringEventId) {
           if (!input.occurrenceStart) throw invalid('Missing occurrence')
           const original = norm(input.occurrenceStart)
-          upsertException(row, original, {})
+          upsertException(row, original, {}, true)
           target = tx.select().from(events).where(and(eq(events.recurringEventId, row.id),
             eq(events.originalStartAt, original), isNull(events.deletedAt))).get()!
         }
@@ -585,7 +592,26 @@ export function createEventService(db: AppDb) {
     })
   }
 
-  return { getOccurrences, getEvent, create, update, remove }
+  function write(input: EventUpdateInput | EventDeleteInput, action: 'update' | 'delete') {
+    db.transaction(() => {
+      const row = getRow(input.id)
+      const before = snapshot(db, row)
+      const single = !row.recurringEventId && row.rrule && input.scope === 'this'
+      const deleting = action === 'delete' && (row.recurringEventId || !row.rrule || input.scope === 'all' ||
+        (input.scope === 'following' && input.occurrenceStart && norm(input.occurrenceStart) === row.startAt))
+      if (!single && row.rrule && (deleting || input.scope === 'following' ||
+        ('changes' in input && input.changes.recurrence !== undefined)) && getCalendarOrThrow(row.calendarId).provider === 'google' &&
+        db.select().from(events).where(and(eq(events.recurringEventId, row.id), eq(events.dirty, true))).get()) {
+        throw invalid('Sync pending occurrences before changing the series')
+      }
+      if ('changes' in input) update(input)
+      else remove(input)
+      if (!single) enqueue(db, row.id, deleting ? 'delete' : 'update', before)
+    })
+  }
+  return { getOccurrences, getEvent, create,
+    update: (input: EventUpdateInput) => write(input, 'update'),
+    remove: (input: EventDeleteInput) => write(input, 'delete') }
 }
 
 export type EventService = ReturnType<typeof createEventService>

@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
-import { calendars, events, settings } from '../db/schema'
+import { calendars, events, settings, syncOutbox } from '../db/schema'
 import { currentBinding } from './calendarBinding'
 
 export type Binding = typeof calendars.$inferSelect
@@ -27,9 +27,11 @@ export function current(db: AppDb, c: Binding, write = false) {
 }
 
 export function pending(db: AppDb, id: string) {
-  const rows = db.select({ reason: events.blockedReason }).from(events)
+  const rows = db.select({ id: events.id, reason: events.blockedReason }).from(events)
     .where(and(eq(events.calendarId, id), eq(events.dirty, true))).all()
-  const conflicts = rows.filter(r => r.reason).length
+  const held = new Set(db.select().from(syncOutbox).where(and(eq(syncOutbox.calendarId, id),
+    eq(syncOutbox.entity, 'event'))).all().filter(j => ['blocked','uncertain'].includes(j.state)).map(j => j.entityId))
+  const conflicts = rows.filter(r => r.reason || held.has(r.id)).length
   return { pending: rows.length, conflicts, resumable: rows.length - conflicts }
 }
 

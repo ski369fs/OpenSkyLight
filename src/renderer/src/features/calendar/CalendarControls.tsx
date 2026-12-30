@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PERSON_COLORS, type CalendarDto, type ManagedCalendar } from '@shared/types'
+import { PERSON_COLORS, type CalendarConflict, type CalendarDto, type ManagedCalendar } from '@shared/types'
 import { useCalendars, useCalendarPreferences, useCatalog, useGoogleMutations, useSettings } from '../../api/hooks'
 import { BigButton, Dialog, FieldLabel, Sheet, Toggle } from '../../components/ui'
 
@@ -82,7 +82,12 @@ function CalendarSwitch({ label, checked, disabled, onChange }: {
 }
 
 function ManagedRow({ c }: { c: ManagedCalendar }) {
-  const { configure } = useGoogleMutations()
+  const { configure, resolve } = useGoogleMutations()
+  const [review, setReview] = useState<CalendarConflict | null>(null)
+  const choose = (choice: 'local' | 'google') => {
+    if (review) resolve.mutate({ id: review.id, revision: review.revision, choice })
+    setReview(null)
+  }
   const { change } = useCalendarPreferences()
   const [confirm, setConfirm] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -99,10 +104,11 @@ function ManagedRow({ c }: { c: ManagedCalendar }) {
         <span className="h-4 w-4 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
         <div className="min-w-0">
           <strong className={'block text-lg ' + (expanded ? 'break-words' : 'truncate')} dir="auto">{c.name}</strong>
-          {(role || c.pending > 0 || c.syncError) && <div className="flex flex-wrap gap-x-3 text-sm font-bold text-ink-soft">
+          {(role || c.pending > 0 || c.syncError || c.retryMessage) && <div className="flex flex-wrap gap-x-3 text-sm font-bold text-ink-soft">
             {role && <span>{role}</span>}
             {c.pending > 0 && <span>{c.pending} pending</span>}
             {blocked > 0 && <span className="text-ember-deep">{blocked} blocked</span>}
+            {c.retryMessage && <span>{c.retryMessage}</span>}
             {c.syncError && <span className="text-ember-deep">Sync error</span>}
           </div>}
         </div>
@@ -124,11 +130,32 @@ function ManagedRow({ c }: { c: ManagedCalendar }) {
         {c.googleHidden && ' · Hidden in Google'}{c.quarantined && ' · Duplicate or incomplete binding'}
         {c.lastSyncedAt ? ' · Last synced ' + new Date(c.lastSyncedAt).toLocaleString() : active && ' · Awaiting first sync'}</p>
       {c.syncError && <p className="break-words text-ember-deep">{c.syncError}</p>}
-      {c.conflicts > 0 && <p>Local changes preserved. The original Google event is unavailable or its identity could not be confirmed. These changes stay blocked.</p>}
+      {c.review.map(item => <BigButton key={item.id} variant="ghost" onClick={() => setReview(item)}>
+        Review conflict · {item.title}
+      </BigButton>)}
+      {c.conflicts > c.review.length && <p>Local changes preserved. The original Google event is unavailable or its identity could not be confirmed. These changes stay blocked.</p>}
       {c.writesPaused && c.resumable > 0 && canEdit && c.allowEditing &&
         <BigButton variant="ghost" onClick={() => setConfirm(true)}>Review paused writes</BigButton>}
       {active && <ColorOptions c={c} />}
     </div>}
+    <Dialog open={!!review} title="Review calendar change" onClose={() => setReview(null)}>
+      {review && <div className="space-y-3">
+        <strong>{c.name}</strong>
+        <div className="rounded-xl bg-paper-deep p-3">
+          <strong>FamilyHub{review.deletion && ' · Delete event'}</strong>
+          <p dir="auto" className="whitespace-pre-wrap break-words">{review.local}</p>
+        </div>
+        <div className="rounded-xl bg-paper-deep p-3">
+          <strong>Google Calendar</strong>
+          <p dir="auto" className="whitespace-pre-wrap break-words">{review.google}</p>
+        </div>
+        <p className="text-sm">Google will be checked again before applying your choice.</p>
+        <div className="flex flex-wrap gap-2">
+          <BigButton variant="ghost" onClick={() => choose('google')}>Keep Google version</BigButton>
+          <BigButton onClick={() => choose('local')}>{review.deletion ? 'Delete from Google' : 'Apply my changes'}</BigButton>
+        </div>
+      </div>}
+    </Dialog>
     <Dialog open={confirm} title="Resume calendar writes?" onClose={() => setConfirm(false)}>
       <p className="mb-4">Send {c.resumable} pending changes to {c.name}? Unresolved conflicts will stay blocked.</p>
       <BigButton onClick={() => { configure.mutate({ id: c.id, resume: true }); setConfirm(false) }}>Confirm resume</BigButton>

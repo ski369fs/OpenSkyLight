@@ -25,7 +25,7 @@ export function matchesInstance(master: Row, original: string, item: GEventItem)
 
 // Never use the moved start or derive an opaque instance ID from a date.
 export async function resolveInstance(client: ReturnType<GoogleSync['api']>, calendarId: string,
-  master: Row, row: Row, valid: () => boolean): Promise<{ id: string } | { reason: Block } | null> {
+  master: Row, row: Row, valid: () => boolean): Promise<{ id: string; item: GEventItem } | { reason: Block } | null> {
   const original = row.originalStartAt
   if (!original || !master.providerEventId || master.blockedReason || master.calendarId !== row.calendarId ||
       !DateTime.fromISO(original, { zone: master.tz }).isValid) return { reason: 'remote_instance_unresolved' }
@@ -51,7 +51,7 @@ export async function resolveInstance(client: ReturnType<GoogleSync['api']>, cal
         return { reason: 'remote_instance_identity_conflict' }
       }
       if (item.status === 'cancelled') return { reason: 'remote_series_cancelled' }
-      return { id: item.id }
+      return { id: item.id, item }
     }
     pageToken = data.nextPageToken
     if (seen.has(pageToken)) throw Error('Repeated instance page')

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { DateTime } from 'luxon'
-import { openDatabase } from '../../src/main/db/client'
-import { shabbatPeriods } from '../../src/main/db/schema'
+import { openDatabase, type AppDb } from '../../src/main/db/client'
+import { calendars, googleAccounts, shabbatPeriods } from '../../src/main/db/schema'
 import { createAuthService } from '../../src/main/services/authService'
 import { createSettingsService } from '../../src/main/services/settingsService'
 import { createObservanceController, nextInterval } from '../../src/main/services/shabbat/controller'
@@ -337,21 +337,28 @@ it('requires the current PIN when a cold boot appears to have crossed a frozen e
   expect(restarted.recover({ pin: '5678' }).phase).toBe('uncovered')
 })
 
+function bindGoogle(db: AppDb) {
+  db.insert(googleAccounts).values({ id: 'owner', email: 'owner@example.invalid', primary: true }).run()
+  db.insert(calendars).values({ id: 'g', provider: 'google', name: 'Test', googleAccountId: 'owner',
+    googleCalendarId: 'test', accessRole: 'writer', allowEditing: true }).run()
+}
+
 it('does not pull a calendar when an in-flight outbox drain completes after entry', async () => {
   const f = await fixture()
   const controller = f.boot()
   const ics = createIcsSync({ db: f.db, deviceTz: () => zone })
   ics.addFeed({ url: 'https://example.invalid/feed', name: 'Fixture', color: '#123456' })
   const pull = vi.spyOn(ics, 'pullFeed').mockResolvedValue(false)
+  bindGoogle(f.db)
   const drain = vi.fn(async () => {
     f.move(ms('2026-12-25T20:00'))
     controller.evaluate()
     return true
   })
-  const sync = createSyncManager({ db: f.db, ics, auth: {} as never, google: {} as never,
+  const sync = createSyncManager({ db: f.db, ics, auth: {} as never, google: { pullCalendar: vi.fn(async () => false) } as never,
     outbox: { drain }, broadcast: vi.fn(), paused: () => controller.signal().aborted })
   sync.syncNow()
-  await Promise.resolve()
+  await vi.waitFor(() => expect(sync.getStatus().state).toBe('idle'))
   expect(drain).toHaveBeenCalledOnce()
   expect(pull).not.toHaveBeenCalled()
   expect(sync.getStatus().state).toBe('idle')
@@ -456,9 +463,10 @@ it('does not request a missing forecast or run calendar sync while active, then 
   const feed = ics.addFeed({ url: 'https://example.invalid/test.ics', name: 'Fixture', color: '#123456' })
   const request = vi.fn(async () => new Response(null, { status: 304 }))
   vi.stubGlobal('fetch', request)
+  bindGoogle(f.db)
   const drain = vi.fn(async () => false)
   const sync = createSyncManager({
-    db: f.db, ics, auth: {} as never, google: {} as never, outbox: { drain },
+    db: f.db, ics, auth: {} as never, google: { pullCalendar: vi.fn(async () => false) } as never, outbox: { drain },
     broadcast: vi.fn(), paused: () => c.signal().aborted
   })
   sync.syncNow()

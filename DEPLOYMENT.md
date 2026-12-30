@@ -6,7 +6,7 @@ Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never co
 
 ## Google authorization
 
-Calendar phase 1 is for isolated testing on schema 4. No live authorization, Google Cloud configuration, Cloudflare changes, Synology testing or production upgrade until separately approved. Use a dedicated test profile, Google project, test account, protected test origin and key. Never put a live grant, key or production database into automated tests.
+Calendar development is for isolated testing. Phase 1 used schema 4, Phase 2 used schema 5 and Phase 3 uses schema 6. No live authorization, Google Cloud configuration, Cloudflare changes, Synology testing or production upgrade until separately approved. Use a dedicated test profile, Google project, test account, protected test origin and key. Never put a live grant, key or production database into automated tests.
 
 ### Browser handoff regression checks
 
@@ -80,13 +80,29 @@ The disposable tests use mocked Google responses and simulate restart by reopeni
 
 ### Google Phase 2 acceptance
 
+**Closed with owner approval.** The owner deployed and accepted `openskylight:family-v1.5.0-rc-e60160db2e70` in the isolated environment from revision `e60160db2e7019a93170a031ae249f9743f39b3d`. Hosted Windows and Linux passed. Both Phase 2 candidates passed 74/74 disposable Google checks. The owner reported successful schema 4 to 5 migration, SQLite integrity and foreign-key checks, one account retained, calendar records increasing from 10 to 30, all 43 events retained and zero pending changes before and after. Authorization was preserved and FamilyHub Test continued synchronizing. The owner accepted the compact interface and reported successful live functionality. Individual live edge cases below were not separately instrumented.
+
 Use a clean Phase 2 revision and the separate test checkout. Run `bash docker/phase2c-test.sh build`, then `bash docker/phase2c-test.sh offline` and `bash docker/google-phase1-acceptance.sh`. The last command now checks the image against HEAD and runs both authorization and calendar-management suites inside that image, without network or household storage. Keep the existing isolated origin, companion authentication, Access policy and independently protected read-only key.
 
 Before an approved upgrade, record the old image ID and stack, stop only test writers, copy all test configuration including SQLite sidecars to a new private directory and compare files. Check schema 4, integrity, foreign keys, account, binding and dirty counts on a disposable offline copy. Confirm access to the separately protected matching key backup. Never print tokens. After upgrade verify schema 5 and retained records on another stopped copy. Check the calendar list before editing. Migrated Google calendars need a successful discovery to verify roles. A failed refresh keeps the last complete snapshot. New calendars start off. Existing event colors arrive with event data, without resetting synchronization tokens.
 
 Use only dedicated test calendars. Check hidden and shared entries, read-only roles, permission removal and restoration, display filters, overrides, writable default selection and disabled destinations on dashboard and phone. Verify both PIN modes on synthetic profiles. No companion can administer calendars. Check a moved occurrence and an all-day series across time zones. Confirm blocked counts persist after restart. Resume writes only after reviewing the account and calendar. It cannot clear event identity, cancellation or uncertain mutation blocks.
 
-Rollback requires stopping test writers, retaining the upgraded profile separately and restoring the whole verified pre-upgrade profile with the prior image and matched key. Never run the schema 4 image against schema 5 data. Check the restored copy offline and reconcile Google-side changes before reconnecting. Phase 2 live tests and production migration remain outstanding.
+Rollback requires stopping test writers, retaining the upgraded profile separately and restoring the whole verified pre-upgrade profile with the prior image and matched key. Never run the schema 4 image against schema 5 data. Check the restored copy offline and reconcile Google-side changes before reconnecting. Production migration remains outstanding.
+
+### Google Phase 3 acceptance and recovery
+
+Use a separate clean checkout at the approved revision. Build once with `bash docker/phase2c-test.sh build`. Run `bash docker/phase2c-test.sh offline` for a clean schema 6 profile and three restarts. Run `bash docker/google-phase1-acceptance.sh` for the authorization, calendar management and synchronization reliability suites with synthetic keys, isolated SQLite and mocked Google transport. The existing test stack and its key are not used by these checks.
+
+Before a separately approved upgrade, record the test image digest, revision, stack and mounts. Confirm the protected read-only key has a separate verified backup. Stop only the test stack. Copy the entire stopped test configuration with all SQLite sidecars to a fresh private directory and compare every file. On a disposable copy check user_version 5, integrity, foreign keys, account and calendar counts, pending changes and outstanding conflicts. Avoid upgrading with unreviewed pending changes. Do not disclose calendar contents, credentials or key material.
+
+Schema 6 adds identity, version, retry and conflict columns to sync_outbox and calendar retry fields. It retains legacy queue payloads and preserves unverified Google dirty rows with unknown intent for review. Migration makes no Google requests. Maintain the same test origin, protected Access policy, key and storage. Change only the test image. Verify schema 6, integrity, foreign keys, prior counts, grant and preferences on an isolated stopped copy. No additional OAuth scopes or environment variables are required.
+
+Check only dedicated synthetic events on the test calendar. Verify offline edits across restart, reconnection with exactly one copy, conditional deletes, disjoint edits, same-field conflicts and permission downgrades. In Calendars expand the affected row. Review both versions of supported individual events. Choose Keep Google version or Apply my changes only after checking the calendar. A local deletion requires an explicit delete choice. The worker checks Google again. A changed version requires another review. Calendar write resumption cannot resolve an event conflict. Uncertain acknowledgements require authoritative read-back. Ambiguous legacy work, missing events and unsupported recurring conflicts remain blocked. Do not clear flags, replay SQL or recreate an event to force reconciliation.
+
+Polling remains at 60 seconds. Expired tokens trigger a complete staged read. The previous cache and cursor remain in place on failure. Large calendars can take longer and consume more memory during staging. Backoff, observance and safety holds can delay work. Check that queued changes survive legitimate exit and restart. Test loss of connectivity only in isolation. Do not interrupt the NAS.
+
+For rollback stop test writers, retain the schema 6 profile and operation history separately, and restore the complete verified schema 5 backup, previous Phase 2 image and original matched key. Verify the restored copy offline. Compare any changes made since backup with actual Google events before enabling network access. Restoring a profile cannot undo remote mutations or safely reconstruct later local edits. Never run an older binary against schema 6 or manually decrease user_version. Phase 3 Synology acceptance and production migration are pending.
 
 ## family-v1.5.0 production
 

@@ -1,3 +1,5 @@
+import { enqueue, snapshot } from '../../src/main/sync/pending'
+import { events as eventRows } from '../../src/main/db/schema'
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -308,6 +310,9 @@ function queue(id: string, operation: string, cal = 'a') {
   db.sqlite.prepare(`INSERT INTO events(id,calendar_id,title,provider_event_id,etag,start_at,end_at,tz,dirty,created_at,updated_at,deleted_at)
     VALUES(?,?,?,?,?,?,'2026-12-25T09:00:00Z','UTC',1,?,?,?)`)
     .run(id, cal, id, operation === 'POST' ? null : id, 'etag', stamp, stamp, stamp, operation === 'DELETE' ? stamp : null)
+  const row = db.db.select().from(eventRows).all().find(r => r.id === id)!
+  enqueue(db.db, id, operation === 'POST' ? 'create' : operation === 'DELETE' ? 'delete' : 'update',
+    operation === 'POST' ? null : { ...snapshot(db.db, row), title: 'Previous' })
 }
 
 // Keep OAuth refresh, transport guards, calendar client and worker real. Replace only the network.
@@ -340,7 +345,9 @@ function pipeline(signal: () => AbortSignal, delay?: string) {
       used.push(bearer === 'Bearer synthetic-b' ? 'B' : bearer === 'Bearer synthetic-a' ? 'A' : 'unexpected')
       if (action === 'GET') return Response.json({ items: [], nextSyncToken: 'next' })
       if (action === 'DELETE') return new Response(null, { status: 204 })
-      return Response.json({ id: action === 'PATCH' ? String(url).split('/').at(-1) : 'synthetic-event', etag: 'updated' })
+      const body = JSON.parse(String(init?.body))
+      return Response.json({ start: { dateTime: '2026-12-25T08:00:00Z' }, end: { dateTime: '2026-12-25T09:00:00Z' },
+        ...body, id: action === 'PATCH' ? String(url).split('/').at(-1) : body.id, etag: 'updated' })
     }
     return client
   } }
@@ -561,7 +568,7 @@ it.each([false, true])('preserves schema 3 household, remote bindings and outbox
   copyFileSync(join(dir, 'synthetic.db'), backup)
   for (let i = 0; i < 2; i++) {
     boot()
-    verifyDatabase(5)
+    verifyDatabase(6)
     expect(snapshot(db.sqlite)).toEqual(before)
     expect(db.sqlite.prepare('SELECT id FROM google_accounts WHERE is_primary=1').pluck().all()).toEqual(multiple ? [] : ['owner'])
     if (i === 0) db.sqlite.close()
@@ -628,7 +635,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     expect(p.calls).toEqual([])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(expected)
-    verifyDatabase(5)
+    verifyDatabase(6)
     db.sqlite.close()
     if (scenario === 'tampered') copyFileSync(backup, restored)
     boot('restored.db')
@@ -641,7 +648,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     expect(p.calls).toEqual([owner + ':refresh', owner + ':GET'])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(original)
-    verifyDatabase(5)
+    verifyDatabase(6)
     if (!i) {
       db.sqlite.close()
       boot('restored.db')

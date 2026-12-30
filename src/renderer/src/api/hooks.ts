@@ -135,6 +135,8 @@ export function useGoogleMutations() {
       calendarKeys
     ),
     refresh: useInvalidatingMutation(() => ipcInvoke('google:refresh', undefined), calendarKeys),
+    resolve: useInvalidatingMutation((input: IpcContract['google:resolve']['req']) =>
+      ipcInvoke('google:resolve', input), calendarKeys),
     configure: useInvalidatingMutation((input: IpcContract['google:configure']['req']) =>
       ipcInvoke('google:configure', input), calendarKeys)
   }
@@ -341,7 +343,7 @@ export function usePushInvalidation(): void {
     })
     const offConflict = window.osl.on('push:syncConflict', (data) => {
       const title = (data as { title?: string })?.title ?? 'An event'
-      pushToast(`"${title}" was changed elsewhere — showing the latest version`)
+      pushToast(`"${title}" has a conflict — review it in Calendar Settings`)
     })
     return () => {
       offData()
