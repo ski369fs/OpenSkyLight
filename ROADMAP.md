@@ -220,6 +220,8 @@ Verify blocked destinations and redirects, oversized responses, malformed metada
 
 Use phased review on `feature/calendar-management`. Keep the physical scrolling issue deferred. No live authorization, infrastructure changes, deployment or migration uploads without separate owner approval.
 
+Phase 1 Synology acceptance at `54210dcd6afd` confirmed owner-approved iPhone OAuth through Access, FamilyHub Test two-way synchronization, encrypted persistence, restart, reconnect and revocation recovery. The observed delay is expected with 60-second polling. Near-instant reconciliation remains in Phase 6. See [remaining isolated acceptance](DEPLOYMENT.md#google-phase-1-acceptance). Closeout awaits the disposable NAS checks and owner review.
+
 1. Single primary Google identity, least privilege, owner-approved desktop or protected HTTPS authorization, recoverable encrypted secrets and additive schema 4. Preserve existing bindings and pending work. See [Google setup](DEPLOYMENT.md#google-authorization).
 2. Discover all calendar-list entries, including Google-hidden calendars. Disable new calendars by default. Preserve selections by provider ID. Refresh roles and metadata, enforce enablement and Allow editing from FamilyHub on the server for every read, write, move and pending operation. Google read-only always wins. Select a default enabled writable calendar. Event color takes precedence over local override, Google RGB and fallback. Use consistent high-contrast colors, filters and a legend.
 3. Persistent SQLite outbox, idempotent operations, ETag conflicts with explicit resolution, safe paged incremental pulls and staged recovery on expired tokens. Coalesce requests, respect quota backoff and catch up after reconnect and legitimate observance exit.

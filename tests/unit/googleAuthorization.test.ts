@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, request, type Server } from 'node:http'
@@ -15,6 +15,16 @@ import { createGoogleAuth, type GoogleAuth } from '../../src/main/sync/googleAut
 import { googleOrigin, scopes } from '../../src/main/sync/googleFlow'
 import { googleVault } from '../../src/main/sync/googleSecrets'
 import { COMPANION_CHANNELS } from '../../src/shared/ipc/companionChannels'
+import { createGoogleSync } from '../../src/main/sync/googleSync'
+import { createOutboxWorker } from '../../src/main/sync/outboxWorker'
+import { createSyncManager } from '../../src/main/sync/scheduler'
+import { createIcsSync } from '../../src/main/sync/icsSync'
+import { createAuthService } from '../../src/main/services/authService'
+import { createObservanceController, nextInterval } from '../../src/main/services/shabbat/controller'
+import { createShabbatService } from '../../src/main/services/shabbat/schedule'
+import { shabbatDefaults } from '../../src/shared/shabbat'
+import { calendar } from '../fixtures/shabbat/data'
+import { DateTime } from 'luxon'
 
 vi.mock('electron', () => ({ shell: { openExternal: vi.fn() }, safeStorage: { isEncryptionAvailable: () => false } }))
 
@@ -29,8 +39,8 @@ let port: number
 let identity: { sub: string; email: string; nonce: string }
 let challenge: string
 
-function boot() {
-  db = openDatabase(join(dir, 'synthetic.db'))
+function boot(filename = 'synthetic.db') {
+  db = openDatabase(join(dir, filename))
   auth = createGoogleAuth(db.db, createSettingsService(db.db), () => controller.signal)
 }
 
@@ -45,7 +55,8 @@ beforeEach(async () => {
   vi.spyOn(OAuth2Client.prototype, 'getToken').mockImplementation(async options => {
     if (typeof options !== 'object' || !options.codeVerifier ||
       createHash('sha256').update(options.codeVerifier).digest('base64url') !== challenge) throw Error('PKCE mismatch')
-    return { tokens: { scope: scopes.join(' '), refresh_token: 'fixture-refresh', id_token: 'fixture-id' }, res: null }
+    const refresh = identity.sub === 'other' ? 'fixture-other' : 'fixture-refresh'
+    return { tokens: { scope: scopes.join(' '), refresh_token: refresh, id_token: 'fixture-id' }, res: null }
   })
   vi.spyOn(OAuth2Client.prototype, 'verifyIdToken').mockImplementation(async () =>
     new LoginTicket('synthetic', { ...identity, email_verified: true, aud: credentials.clientId,
@@ -59,7 +70,7 @@ beforeEach(async () => {
 afterEach(() => {
   auth.cancel()
   server.close()
-  db.sqlite.close()
+  if (db.sqlite.open) db.sqlite.close()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   rmSync(dir, { recursive: true, force: true })
@@ -255,7 +266,7 @@ it('rejects a partial grant before saving client or account credentials', async 
   expect(auth.status()).toMatchObject({ configured: false, accounts: [] })
 })
 
-it('migrates schema 3, preserving a legacy binding, selection and dirty pending edits across disconnect', async () => {
+function legacyDatabase() {
   db.sqlite.close()
   const path = join(dir, 'synthetic.db')
   rmSync(path)
@@ -263,6 +274,11 @@ it('migrates schema 3, preserving a legacy binding, selection and dirty pending 
   const parts = readFileSync(new URL('../../src/main/db/migrations.ts', import.meta.url), 'utf8').split(String.fromCharCode(96))
   old.exec(parts[1] + parts[3] + parts[5])
   old.pragma('user_version = 3')
+  return old
+}
+
+it('migrates schema 3, preserving a legacy binding, selection and dirty pending edits across disconnect', async () => {
+  const old = legacyDatabase()
   old.exec("INSERT INTO google_accounts(id,email) VALUES('owner','owner@example.com');" +
     "INSERT INTO calendars(id,provider,google_account_id,name) VALUES('cal','google','owner','Family');" +
     "INSERT INTO events(id,calendar_id,title,start_at,end_at,tz,dirty,created_at,updated_at) VALUES('e','cal','Test','2026-01-01','2026-01-02','UTC',1,'x','x')")
@@ -278,4 +294,352 @@ it('migrates schema 3, preserving a legacy binding, selection and dirty pending 
   expect(db.sqlite.prepare('SELECT dirty FROM events').pluck().get()).toBe(1)
   expect(db.sqlite.pragma('integrity_check', { simple: true })).toBe('ok')
   expect(db.sqlite.pragma('foreign_key_check')).toEqual([])
+})
+
+const deviceTz = () => 'Asia/Jerusalem'
+const pending = () => db.sqlite.prepare('SELECT id FROM events WHERE dirty=1 ORDER BY id').pluck().all()
+function bind(id: string, account: string) {
+  db.sqlite.prepare("INSERT INTO calendars(id,provider,google_account_id,google_calendar_id,name,sync_token) VALUES(?,'google',?,'shared','FamilyHub Test','cursor')").run(id, account)
+}
+function queue(id: string, operation: string, cal = 'a') {
+  const stamp = '2026-12-25T08:00:00Z'
+  db.sqlite.prepare(`INSERT INTO events(id,calendar_id,title,provider_event_id,etag,start_at,end_at,tz,dirty,created_at,updated_at,deleted_at)
+    VALUES(?,?,?,?,?,?,'2026-12-25T09:00:00Z','UTC',1,?,?,?)`)
+    .run(id, cal, id, operation === 'POST' ? null : id, 'etag', stamp, stamp, stamp, operation === 'DELETE' ? stamp : null)
+}
+
+// Keep OAuth refresh, transport guards, calendar client and worker real. Replace only the network.
+function pipeline(signal: () => AbortSignal, delay?: string) {
+  const calls: string[] = []
+  const used: string[] = []
+  function latch() {
+    let resolve!: () => void
+    const promise = new Promise<void>(done => { resolve = done })
+    return { promise, resolve }
+  }
+  const blocked = latch()
+  const release = latch()
+  const clientFor = auth.getAuthedClient
+  const clients = { ...auth, getAuthedClient(account: string) {
+    const client = clientFor(account)
+    client.transporter.defaults.fetchImplementation = async (url, init) => {
+      const refresh = String(url).startsWith('https://oauth2.googleapis.com/')
+      const action = refresh ? 'refresh' : init?.method ?? 'GET'
+      calls.push(account + ':' + action)
+      if (action === delay) {
+        blocked.resolve()
+        await release.promise
+      }
+      if (refresh) {
+        const other = client.credentials.refresh_token === 'fixture-other'
+        return Response.json({ access_token: other ? 'synthetic-b' : 'synthetic-a', expires_in: 3600 })
+      }
+      const bearer = new Headers(init?.headers).get('authorization')
+      used.push(bearer === 'Bearer synthetic-b' ? 'B' : bearer === 'Bearer synthetic-a' ? 'A' : 'unexpected')
+      if (action === 'GET') return Response.json({ items: [], nextSyncToken: 'next' })
+      return Response.json({ id: 'synthetic-event', etag: 'updated' })
+    }
+    return client
+  } }
+  const paused = () => signal().aborted
+  const google = createGoogleSync({ db: db.db, auth: clients, deviceTz, signal })
+  const outbox = createOutboxWorker({ db: db.db, sync: google, paused, onConflict: vi.fn() })
+  const ics = createIcsSync({ db: db.db, deviceTz, signal })
+  ics.pullFeed = vi.fn(async () => false)
+  const sync = createSyncManager({ db: db.db, auth: clients, google, outbox, ics, paused, broadcast: vi.fn() })
+  async function tick() {
+    sync.syncNow()
+    await vi.waitFor(() => expect(sync.getStatus().state).not.toBe('syncing'))
+  }
+  return { calls, used, google, sync, tick, blocked, release }
+}
+
+it('rejects denied consent and callbacks from a previous process without disturbing the account', async () => {
+  const a = await signIn()
+  const first = await start()
+  expect((await send(first.path.replace('code=fixture', 'error=access_denied'), '', first.cookie)).status).toBe(403)
+  expect(() => auth.review(first.id)).toThrow()
+  const second = await start()
+  auth.cancel()
+  db.sqlite.close()
+  boot()
+  expect((await send(second.path, '', second.cookie)).status).toBe(403)
+  expect(auth.status().accounts[0].id).toBe(a)
+  expect(OAuth2Client.prototype.getToken).toHaveBeenCalledOnce()
+})
+
+it('isolates pending edits on identical shared calendars across cancellation, replacement and reconnect', async () => {
+  const a = await signIn()
+  bind('a', a)
+  queue('a-edit', 'PATCH')
+  const stale = auth.getAuthedClient(a)
+  identity.sub = 'other'
+  identity.email = 'other@example.com'
+  const cancelled = await start()
+  await send(cancelled.path, '', cancelled.cookie)
+  auth.cancel()
+  expect(auth.status().accounts[0].id).toBe(a)
+  const b = await signIn(true)
+  bind('b', b)
+  queue('b-add', 'POST', 'b')
+  stale.emit('tokens', { refresh_token: 'late' })
+  expect(auth.getAuthedClient(b).credentials.refresh_token).toBe('fixture-other')
+  db.sqlite.close()
+  boot()
+  const p = pipeline(() => controller.signal)
+  await p.tick()
+  expect(p.calls).toEqual([b + ':refresh', b + ':POST', b + ':refresh', b + ':GET'])
+  expect(pending()).toEqual(['a-edit'])
+  queue('b-delete', 'DELETE', 'b')
+  identity.sub = 'owner-id'
+  identity.email = 'owner@example.com'
+  expect(await signIn(true)).toBe(a)
+  p.calls.length = 0
+  await p.tick()
+  expect(p.calls).toEqual([a + ':refresh', a + ':PATCH', a + ':refresh', a + ':GET'])
+  expect(pending()).toEqual(['b-delete'])
+  expect(p.used).toEqual(['B', 'B', 'A', 'A'])
+})
+
+it('rejects a late write response from an account replaced during upload', async () => {
+  const a = await signIn()
+  bind('a', a)
+  queue('a-edit', 'PATCH')
+  const p = pipeline(() => controller.signal, 'PATCH')
+  p.sync.syncNow()
+  await p.blocked.promise
+  identity.sub = 'other'
+  identity.email = 'other@example.com'
+  await signIn(true)
+  p.release.resolve()
+  await vi.waitFor(() => expect(p.sync.getStatus().state).not.toBe('syncing'))
+  expect(p.calls).toEqual([a + ':refresh', a + ':PATCH'])
+  expect(pending()).toEqual(['a-edit'])
+})
+
+async function restrictedFixture() {
+  let wall = Date.parse('2026-12-25T10:00:00+02:00')
+  let elapsed = 0
+  const settings = createSettingsService(db.db)
+  settings.set({ shabbat: { ...shabbatDefaults, automaticRequested: true } })
+  const schedule = createShabbatService(db.db, settings, async () => Response.json(calendar), () => DateTime.now())
+  await schedule.run({ action: 'validate', year: 2026, provider: 'hebcal' })
+  function wire() {
+    const prefs = createSettingsService(db.db)
+    const c = createObservanceController({
+      settings: prefs, auth: createAuthService(prefs), clock: () => wall, monotonic: () => elapsed,
+      publish: vi.fn(), find: (p, t, dismissed) => nextInterval(db.db, p, t, dismissed)
+    })
+    auth = createGoogleAuth(db.db, prefs, c.signal)
+    return c
+  }
+  return { wire, move(hours: number, jump = false) {
+    wall += hours * 3600000
+    if (!jump) elapsed += hours * 3600000
+  } }
+}
+
+it.each(['active', 'hold'])('blocks OAuth, refresh and queued work across a %s restart until legitimate exit', async phase => {
+  const f = await restrictedFixture()
+  let c = f.wire()
+  const owner = await signIn()
+  bind('a', owner)
+  queue('add', 'POST')
+  queue('edit', 'PATCH')
+  queue('remove', 'DELETE')
+  const invite = await start()
+  const client = auth.getAuthedClient(owner)
+  const refresh = vi.fn(async () => Response.json({ access_token: 'synthetic' }))
+  client.transporter.defaults.fetchImplementation = refresh
+  f.move(phase === 'hold' ? 1 : 10, phase === 'hold')
+  expect(c.evaluate().phase).toBe(phase)
+  await expect(client.getAccessToken()).rejects.toThrow()
+  expect(refresh).not.toHaveBeenCalled()
+  expect((await send(invite.path, '', invite.cookie)).status).toBe(403)
+  await expect(auth.connect(credentials)).rejects.toThrow()
+  auth.cancel()
+  db.sqlite.close()
+  boot()
+  c = f.wire()
+  expect(c.evaluate().phase).toBe(phase)
+  const p = pipeline(c.signal)
+  await expect(p.google.listRemoteCalendars(owner)).rejects.toBeDefined()
+  await p.tick()
+  vi.useFakeTimers()
+  try {
+    p.sync.start()
+    await vi.advanceTimersByTimeAsync(185000)
+  } finally {
+    p.sync.stop()
+    vi.useRealTimers()
+  }
+  expect(p.calls).toEqual([])
+  expect(pending()).toEqual(['add', 'edit', 'remove'])
+  if (phase === 'hold') {
+    c.recoveryHold('start')
+    f.move(5 / 3600)
+    expect(c.recoveryHold('finish')).toBe('confirm')
+    c.recover({ confirm: true })
+  } else f.move(26)
+  expect(c.signal().aborted).toBe(false)
+  await p.tick()
+  expect(pending()).toEqual([])
+  expect(p.calls.filter(call => !call.endsWith(':refresh')).sort()).toEqual(
+    ['DELETE', 'GET', 'PATCH', 'POST'].map(action => owner + ':' + action))
+})
+
+it.each(['refresh', 'POST', 'PATCH', 'DELETE', 'GET'])('discards delayed %s at observance entry', async action => {
+  const f = await restrictedFixture()
+  const c = f.wire()
+  const owner = await signIn()
+  bind('a', owner)
+  if (action !== 'GET') queue('first', action)
+  const p = pipeline(c.signal, action)
+  p.sync.syncNow()
+  await p.blocked.promise
+  f.move(10)
+  expect(c.evaluate().phase).toBe('active')
+  const before = [...p.calls]
+  p.release.resolve()
+  await vi.waitFor(() => expect(p.sync.getStatus().state).not.toBe('syncing'))
+  expect(p.calls).toEqual(before)
+  expect(pending()).toEqual(action === 'GET' ? [] : ['first'])
+  expect(db.sqlite.prepare("SELECT sync_token FROM calendars WHERE id='a'").pluck().get()).toBe('cursor')
+})
+
+function verifyDatabase(version: number, sql = db.sqlite) {
+  expect(sql.pragma('user_version', { simple: true })).toBe(version)
+  expect(sql.pragma('integrity_check', { simple: true })).toBe('ok')
+  expect(sql.pragma('foreign_key_check')).toEqual([])
+}
+
+it.each([false, true])('preserves schema 3 household, remote bindings and outbox on upgrade and rollback (multiple=%s)', async multiple => {
+  const old = legacyDatabase()
+  old.exec(`
+    INSERT INTO google_accounts(id,email,refresh_token_enc) VALUES('owner','owner@example.com',X'0102');
+    INSERT INTO calendars(id,provider,google_account_id,google_calendar_id,name,read_only,visible,sync_token) VALUES
+      ('a','google','owner','shared','FamilyHub Test',0,1,'cursor'),
+      ('hidden','google','owner','hidden-id','Hidden',0,0,'hidden-cursor'),
+      ('readonly','google','owner','ro-id','Read only',1,1,'ro-cursor'),
+      ('local','local',NULL,NULL,'Home',0,1,NULL);
+    INSERT INTO calendars(id,provider,name,ics_url) VALUES('feed','ics','Feed','https://example.invalid/feed');
+    INSERT INTO people(id,name,color,created_at) VALUES('person','Test','#112233','2026-01-01');
+    INSERT INTO settings VALUES('timeFormat','"12h"');
+    INSERT INTO recipes(id,title,created_at) VALUES('recipe','Soup','2026-01-01');
+    INSERT INTO recipe_details(recipe_id,url) VALUES('recipe','https://example.invalid/soup');
+  `)
+  if (multiple) old.exec(`
+    INSERT INTO google_accounts(id,email) VALUES('other','other@example.com');
+    INSERT INTO calendars(id,provider,google_account_id,google_calendar_id,name)
+      VALUES('b','google','other','shared','FamilyHub Test');
+  `)
+  const add = old.prepare(`INSERT INTO events(id,calendar_id,title,start_at,end_at,tz,created_at,updated_at,provider_event_id,dirty,etag)
+    VALUES(?,?,?,'2026-01-01','2026-01-02','UTC','2026-01-01','2026-01-01',?,?,'v1')`)
+  for (const id of ['create', 'edit', 'delete', 'master', 'exception']) {
+    add.run(id, 'a', id, id === 'create' ? null : id, ['master', 'exception'].includes(id) ? 0 : 1)
+  }
+  if (multiple) add.run('other-edit', 'b', 'Other', 'other-event', 1)
+  old.exec(`
+    UPDATE events SET deleted_at='2026-01-02' WHERE id='delete';
+    UPDATE events SET rrule='FREQ=WEEKLY' WHERE id='master';
+    UPDATE events SET recurring_event_id='master',original_start_at='2026-01-01' WHERE id='exception';
+    INSERT INTO event_people VALUES('master','person');
+  `)
+  function snapshot(sql: Database.Database) {
+    return ['calendars', 'events', 'people', 'event_people', 'settings', 'recipes', 'recipe_details']
+      .map(table => sql.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all())
+  }
+  const before = snapshot(old)
+  verifyDatabase(3, old)
+  old.close()
+  const backup = join(dir, 'schema3.db')
+  copyFileSync(join(dir, 'synthetic.db'), backup)
+  for (let i = 0; i < 2; i++) {
+    boot()
+    verifyDatabase(4)
+    expect(snapshot(db.sqlite)).toEqual(before)
+    expect(db.sqlite.prepare('SELECT id FROM google_accounts WHERE is_primary=1').pluck().all()).toEqual(multiple ? [] : ['owner'])
+    if (i === 0) db.sqlite.close()
+  }
+  if (multiple) {
+    const p = pipeline(() => controller.signal)
+    await p.tick()
+    expect(p.calls).toEqual([])
+  }
+  expect(await signIn()).toBe('owner')
+  expect(snapshot(db.sqlite).slice(0, 4)).toEqual(before.slice(0, 4))
+  const rollback = join(dir, 'rollback.db')
+  copyFileSync(backup, rollback)
+  const restored = new Database(rollback, { readonly: true })
+  try {
+    verifyDatabase(3, restored)
+    expect(snapshot(restored)).toEqual(before)
+  } finally { restored.close() }
+})
+
+const keyCases = ['correct', 'missing', 'wrong', 'short', 'tampered']
+if (process.platform !== 'win32') keyCases.push('unsafe')
+it.each(keyCases)('restores an independent backup with %s key or envelope and recovers safely', async scenario => {
+  // Docker supplies disposable keys in a separate read-only mount. Never write to a mounted key.
+  const mounted = process.env.FH_DISPOSABLE_KEYS === '1'
+  const key = (name: string) => join(mounted ? '/fixture-keys' : dir, name)
+  if (!mounted) {
+    writeFileSync(key('wrong'), randomBytes(32), { mode: 0o600 })
+    writeFileSync(key('short'), randomBytes(31), { mode: 0o600 })
+    writeFileSync(key('unsafe'), randomBytes(32))
+    if (process.platform !== 'win32') chmodSync(key('unsafe'), 0o644)
+  }
+  function useKey(name: string) {
+    vi.stubEnv('OSL_GOOGLE_KEY_FILE', key(name))
+    auth = createGoogleAuth(db.db, createSettingsService(db.db), () => controller.signal)
+  }
+  useKey('key')
+  const owner = await signIn()
+  bind('a', owner)
+  queue('pending', 'PATCH')
+  const encrypted = () => ({
+    token: db.sqlite.prepare('SELECT refresh_token_enc FROM google_accounts').pluck().get() as Buffer,
+    secret: createSettingsService(db.db).getRaw('google.clientSecretEnc')
+  })
+  const original = encrypted()
+  db.sqlite.close()
+  const backup = join(dir, 'backup.db')
+  const restored = join(dir, 'restored.db')
+  copyFileSync(join(dir, 'synthetic.db'), backup)
+  copyFileSync(backup, restored)
+  boot('restored.db')
+  if (scenario === 'tampered') {
+    const broken = Buffer.from(original.token)
+    broken[broken.length - 1] ^= 1
+    db.sqlite.prepare('UPDATE google_accounts SET refresh_token_enc=?').run(broken)
+  }
+  const expected = encrypted()
+  if (scenario !== 'correct') {
+    useKey(scenario === 'tampered' ? 'key' : scenario)
+    if (scenario !== 'tampered') expect(auth.status().configured).toBe(false)
+    expect(() => auth.getAuthedClient(owner)).toThrow()
+    const p = pipeline(() => controller.signal)
+    await p.tick()
+    expect(p.calls).toEqual([])
+    expect(pending()).toEqual(['pending'])
+    expect(encrypted()).toEqual(expected)
+    verifyDatabase(4)
+    db.sqlite.close()
+    if (scenario === 'tampered') copyFileSync(backup, restored)
+    boot('restored.db')
+  }
+  for (let i = 0; i < 2; i++) {
+    useKey('key')
+    expect(auth.status().accounts[0].id).toBe(owner)
+    const p = pipeline(() => controller.signal)
+    await p.google.listRemoteCalendars(owner)
+    expect(p.calls).toEqual([owner + ':refresh', owner + ':GET'])
+    expect(pending()).toEqual(['pending'])
+    expect(encrypted()).toEqual(original)
+    verifyDatabase(4)
+    if (!i) {
+      db.sqlite.close()
+      boot('restored.db')
+    }
+  }
 })
