@@ -20,6 +20,19 @@ try {
     INSERT INTO events(id,calendar_id,title,start_at,end_at,tz,created_at,updated_at,dirty,blocked_reason)
       VALUES('saved','family','Preserved','2026-01-01','2026-01-02','UTC','x','x',1,'remote_series_cancelled');
   `)
+  const add = db.prepare(`INSERT INTO calendars(id,provider,name,google_account_id,google_calendar_id,google_bg,
+    enabled,visible,access_role,allow_editing,metadata_at) VALUES(?,'google',?,'owner',?,?,?,?,?, ?,datetime('now'))`)
+  const names = ['Art class', 'Basketball', 'Birthdays', 'Book club', 'Carpool', 'Choir', 'Community events',
+    'Dance class', 'Dentist', 'Exams', 'Fitness', 'Garden', 'Holidays', 'Kitchen', 'Library', 'Music lessons',
+    'Parents', 'Public holidays', 'Rehearsals', 'School trips', 'Scouts', 'Swimming', 'Travel', 'Volunteering',
+    'Weekend plans', 'Work', 'חופשות']
+  names.forEach((name, i) => {
+    const enabled = Number([1, 2, 4, 16].includes(i))
+    const role = i % 3 ? 'writer' : 'reader'
+    add.run('demo-' + i, name, 'remote-' + i, ['#e19738', '#368876', '#cc586a', '#4087bc'][i % 4],
+      enabled, i === 2 ? 0 : enabled, role, Number(i === 1))
+  })
+  db.exec("UPDATE calendars SET sync_error='Calendar synchronization failed' WHERE id='demo-4'")
   db.close()
   const { app, page } = running = await launchApp({ userData })
   page.setDefaultTimeout(8000)
@@ -31,7 +44,7 @@ try {
       await document.fonts.ready
       await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished.catch(() => {})))
     })
-    if (view === 'manage') await page.getByText('Default for new events').evaluate(el => el.scrollIntoView({ block: 'start' }))
+    if (view.startsWith('manage')) await manager.evaluate(el => el.scrollIntoView({ block: 'start' }))
     await page.screenshot({ path: 'shots/calendar-' + view + '-' + width + '.png' })
   }
   await button('Week').click()
@@ -47,8 +60,37 @@ try {
   await button('Calendars').click()
   await toggle('Sync Family plans').waitFor()
   await page.getByText(/1 pending/).waitFor()
-  await snap('manage', 1920, 1080)
-  await snap('manage', 1280, 800)
+  const manager = page.getByRole('region', { name: 'Manage calendars' })
+  const namesInView = () => manager.getByRole('switch', { name: /^Sync / }).evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('aria-label').slice(5)))
+  assert.equal((await namesInView()).length, 30)
+  assert.deepEqual((await namesInView()).slice(0, 7), ['Basketball', 'Birthdays', 'Carpool', 'Family plans', 'Parents', 'School holidays', 'After-school clubs'])
+  assert.ok(await toggle('Allow editing School holidays').isDisabled())
+  assert.ok(await toggle('Show After-school clubs').isDisabled())
+  await manager.getByText('Sync error').waitFor()
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(t => window.osl.invoke('settings:set', { patch: { theme: t } }), theme)
+    await page.waitForFunction(t => document.documentElement.classList.contains('dark') === (t === 'dark'), theme)
+    for (const [width, height] of [[1920,1080], [1280,800]]) {
+      await snap('manage-' + theme, width, height)
+      assert.ok(await manager.evaluate(el => el.scrollWidth <= el.clientWidth))
+      const a = await toggle('Sync Family plans').boundingBox()
+      const b = await toggle('Sync After-school clubs').boundingBox()
+      assert.ok(a.x === b.x && a.height >= 44)
+    }
+  }
+  await button('Enabled').click()
+  assert.equal((await namesInView()).length, 6)
+  await button('Disabled').click()
+  assert.equal((await namesInView()).length, 24)
+  const search = page.getByLabel('Search calendars')
+  await search.fill('CLUBS')
+  assert.deepEqual(await namesInView(), ['After-school clubs'])
+  await search.fill('')
+  await button('All').click()
+  await button('Details for Family plans').click()
+  await button('Use Google color').waitFor()
+  await manager.getByText(/Local changes preserved/).waitFor()
   await toggle('Sync Family plans').click()
   await page.waitForFunction(async () => !(await window.osl.invoke('calendars:list')).data.some(c => c.id === 'family'))
   await page.reload()

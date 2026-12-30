@@ -3,6 +3,16 @@ import { PERSON_COLORS, type CalendarDto, type ManagedCalendar } from '@shared/t
 import { useCalendars, useCalendarPreferences, useCatalog, useGoogleMutations, useSettings } from '../../api/hooks'
 import { BigButton, Dialog, FieldLabel, Sheet, Toggle } from '../../components/ui'
 
+function ColorOptions({ c }: { c: CalendarDto }) {
+  const { change } = useCalendarPreferences()
+  return <div className="mt-3 flex flex-wrap items-center gap-2">
+    {PERSON_COLORS.map(color => <button key={color} aria-label={'Choose ' + color} type="button"
+      className="pressable h-12 w-12 rounded-full border border-line" style={{ backgroundColor: color }}
+      onClick={() => change.mutate({ id: c.id, color })} />)}
+    {c.provider === 'google' && <BigButton variant="ghost" onClick={() => change.mutate({ id: c.id, color: null })}>Use Google color</BigButton>}
+  </div>
+}
+
 function DisplayRow({ c }: { c: CalendarDto }) {
   const { change } = useCalendarPreferences()
   const [choosing, setChoosing] = useState(false)
@@ -16,12 +26,7 @@ function DisplayRow({ c }: { c: CalendarDto }) {
         <div className="min-w-0 flex-1 truncate font-bold" dir="auto">{c.name}</div>
         <Toggle checked={c.visible} onChange={visible => change.mutate({ id: c.id, visible })} label={'Show ' + c.name} />
       </div>
-      {choosing && <div className="mt-3 flex flex-wrap items-center gap-2">
-        {PERSON_COLORS.map(color => <button key={color} aria-label={'Choose ' + color} type="button"
-          className="pressable h-12 w-12 rounded-full border border-line" style={{ backgroundColor: color }}
-          onClick={() => change.mutate({ id: c.id, color })} />)}
-        {c.provider === 'google' && <BigButton variant="ghost" onClick={() => change.mutate({ id: c.id, color: null })}>Use Google color</BigButton>}
-      </div>}
+      {choosing && <ColorOptions c={c} />}
     </div>
   )
 }
@@ -61,36 +66,68 @@ export function CalendarFilters() {
   </>
 }
 
+const columns = 'grid grid-cols-[minmax(0,1fr)_repeat(3,5rem)_3rem] items-center lg:grid-cols-[minmax(0,1fr)_repeat(3,6rem)_3rem]'
+
+// Keep the full cell tappable even with a smaller switch track.
+function CalendarSwitch({ label, checked, disabled, onChange }: {
+  label: string; checked: boolean; disabled: boolean; onChange: (value: boolean) => void
+}) {
+  return <button type="button" role="switch" aria-label={label} aria-checked={checked} disabled={disabled}
+    className="grid min-h-12 place-items-center disabled:opacity-35 enabled:active:scale-95"
+    onClick={() => onChange(!checked)}>
+    <span className={'flex h-7 w-12 items-center rounded-full p-1 ' + (checked ? 'justify-end bg-ember' : 'bg-ink/25')}>
+      <span className="h-5 w-5 rounded-full bg-card shadow-card" />
+    </span>
+  </button>
+}
+
 function ManagedRow({ c }: { c: ManagedCalendar }) {
   const { configure } = useGoogleMutations()
+  const { change } = useCalendarPreferences()
   const [confirm, setConfirm] = useState(false)
-  const canEdit = c.available && ['owner', 'writer'].includes(c.accessRole ?? '')
-  const reason = c.quarantined ? 'Duplicate or incomplete binding · review required'
-    : c.accessRole === 'freeBusyReader' ? 'Free/busy only · event details unavailable'
-    : !c.available ? 'Access unavailable or unverified' : !c.enabled ? 'Sync off'
-    : c.syncError ? 'Sync error' : c.lastSyncedAt ? 'Synced ' + new Date(c.lastSyncedAt).toLocaleString() : 'Awaiting first sync'
-  return <div className="rounded-2xl border border-line bg-card p-4 shadow-card">
-    <div className="flex items-center gap-3">
-      <span className="h-7 w-7 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
-      <strong className="min-w-0 flex-1 truncate text-xl" dir="auto">{c.name}</strong>
-      {c.isNew && <button className="pressable min-h-11 rounded-xl bg-paper-deep px-3 font-bold" onClick={() => configure.mutate({ id: c.id, reviewed: true })}>New · Got it</button>}
-      <span className="font-bold capitalize text-ink-soft">{c.accessRole ?? 'Unverified'}</span>
+  const [expanded, setExpanded] = useState(false)
+  const active = c.available && c.enabled
+  const canEdit = active && (c.accessRole === 'writer' || c.accessRole === 'owner')
+  const role = c.quarantined ? 'Binding needs review'
+    : c.accessRole === 'freeBusyReader' ? 'Free/busy only'
+    : !c.available ? 'Access unavailable'
+    : c.accessRole === 'reader' ? 'Read-only' : c.primary ? 'Primary' : ''
+  const blocked = c.readOnly ? c.pending : c.conflicts
+  return <div className="border-b border-line">
+    <div className={columns + ' min-h-14'}>
+      <div className="flex min-w-0 items-center gap-3 pl-2">
+        <span className="h-4 w-4 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
+        <div className="min-w-0">
+          <strong className={'block text-lg ' + (expanded ? 'break-words' : 'truncate')} dir="auto">{c.name}</strong>
+          {(role || c.pending > 0 || c.syncError) && <div className="flex flex-wrap gap-x-3 text-sm font-bold text-ink-soft">
+            {role && <span>{role}</span>}
+            {c.pending > 0 && <span>{c.pending} pending</span>}
+            {blocked > 0 && <span className="text-ember-deep">{blocked} blocked</span>}
+            {c.syncError && <span className="text-ember-deep">Sync error</span>}
+          </div>}
+        </div>
+      </div>
+      <CalendarSwitch label={'Sync ' + c.name} checked={c.enabled}
+        disabled={c.quarantined || (!c.available && !c.enabled) || configure.isPending}
+        onChange={enabled => configure.mutate({ id: c.id, enabled })} />
+      <CalendarSwitch label={'Show ' + c.name} checked={active && c.visible} disabled={!active || change.isPending}
+        onChange={visible => change.mutate({ id: c.id, visible })} />
+      <CalendarSwitch label={'Allow editing ' + c.name} checked={canEdit && c.allowEditing} disabled={!canEdit || configure.isPending}
+        onChange={allowEditing => configure.mutate({ id: c.id, allowEditing })} />
+      <button type="button" className="pressable h-12 rounded-full text-xl font-bold text-ink-soft"
+        aria-label={'Details for ' + c.name} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? '×' : '•••'}
+      </button>
     </div>
-    <p className="mt-1 text-sm font-semibold text-ink-soft">{reason}{c.primary && ' · Primary'}{c.googleHidden && ' · Hidden in Google'}</p>
-    <div className="mt-3 flex flex-wrap items-center gap-5 font-bold">
-      {!c.quarantined && (c.enabled || c.available) && <label className="flex min-h-12 items-center gap-2">Sync
-        <Toggle label={'Sync ' + c.name} checked={c.enabled} onChange={enabled => configure.mutate({ id: c.id, enabled })} />
-      </label>}
-      {canEdit && c.enabled && <label className="flex min-h-12 items-center gap-2">Allow editing from FamilyHub
-        <Toggle label={'Allow editing ' + c.name} checked={c.allowEditing} onChange={allowEditing => configure.mutate({ id: c.id, allowEditing })} />
-      </label>}
-    </div>
-    {c.enabled && c.available && <DisplayRow c={c} />}
-    {c.pending > 0 && <div className="mt-2 rounded-xl bg-paper-deep p-3 font-bold">
-      {c.pending} pending · {c.readOnly ? c.pending : c.conflicts} blocked
-      {c.conflicts > 0 && <p className="text-base font-medium">Local changes preserved. The original Google event is unavailable or its identity could not be confirmed. These changes stay blocked.</p>}
-      {c.writesPaused && c.resumable > 0 && canEdit && c.enabled && c.allowEditing &&
+    {expanded && <div className="mb-2 space-y-2 rounded-xl bg-card p-3 font-semibold">
+      <p>{c.accessRole === 'freeBusyReader' ? 'Google does not allow access to event details' : c.accessRole ?? 'Unverified'}
+        {c.googleHidden && ' · Hidden in Google'}{c.quarantined && ' · Duplicate or incomplete binding'}
+        {c.lastSyncedAt ? ' · Last synced ' + new Date(c.lastSyncedAt).toLocaleString() : active && ' · Awaiting first sync'}</p>
+      {c.syncError && <p className="break-words text-ember-deep">{c.syncError}</p>}
+      {c.conflicts > 0 && <p>Local changes preserved. The original Google event is unavailable or its identity could not be confirmed. These changes stay blocked.</p>}
+      {c.writesPaused && c.resumable > 0 && canEdit && c.allowEditing &&
         <BigButton variant="ghost" onClick={() => setConfirm(true)}>Review paused writes</BigButton>}
+      {active && <ColorOptions c={c} />}
     </div>}
     <Dialog open={confirm} title="Resume calendar writes?" onClose={() => setConfirm(false)}>
       <p className="mb-4">Send {c.resumable} pending changes to {c.name}? Unresolved conflicts will stay blocked.</p>
@@ -103,18 +140,41 @@ export function CalendarManager() {
   const { data = [], error } = useCatalog()
   const { refresh } = useGoogleMutations()
   const [filter, setFilter] = useState('All')
+  const [search, setSearch] = useState('')
   const last = data.find(c => c.metadataAt)?.metadataAt
-  return <section className="mt-4 flex flex-col gap-3">
-    <Destination />
-    <p className="text-base font-medium text-ink-soft">Enabled calendars use the connected account’s permissions, including on paired phones. Phone users’ individual Google permissions do not apply.</p>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-sm font-bold">{error || refresh.isError ? 'Refresh failed · cached list retained' : last ? 'Checked ' + new Date(last).toLocaleString() : 'Waiting for calendar details'}</span>
+  const query = search.trim().toLocaleLowerCase()
+  const rows = data.filter(c => (filter === 'All' || c.enabled === (filter === 'Enabled')) &&
+    c.name.toLocaleLowerCase().includes(query))
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+
+  return <section aria-label="Manage calendars" className="mt-4">
+    <div className="flex items-end gap-3 pt-2">
+      <div className="min-w-0 flex-1"><Destination /></div>
       <BigButton variant="ghost" disabled={refresh.isPending} onClick={() => refresh.mutate(undefined)}>Refresh calendars</BigButton>
     </div>
-    <div className="flex flex-wrap gap-2">{['All', 'Enabled', 'Disabled', 'New'].map(name =>
-      <button key={name} onClick={() => setFilter(name)} className={'pressable min-h-12 rounded-full px-4 font-bold ' +
-        (name === filter ? 'bg-ink text-paper' : 'bg-card text-ink-soft')}>{name}</button>)}</div>
-    {data.filter(c => filter === 'All' || (filter === 'New' ? c.isNew : c.enabled === (filter === 'Enabled')))
-      .map(c => <ManagedRow key={c.id} c={c} />)}
+    <div className="my-2 flex items-center justify-between gap-3">
+      <div className="flex gap-1">{['All', 'Enabled', 'Disabled'].map(name =>
+        <button key={name} type="button" aria-pressed={name === filter} onClick={() => setFilter(name)}
+          className={'pressable min-h-12 rounded-full px-4 font-bold ' + (name === filter ? 'bg-ink text-paper' : 'text-ink-soft')}>{name}</button>)}</div>
+      <input type="search" dir="auto" aria-label="Search calendars" placeholder="Search calendars" value={search}
+        className="h-12 min-w-0 max-w-sm flex-1 rounded-xl border border-line bg-card px-4 text-lg font-semibold focus:border-ember"
+        onChange={event => setSearch(event.target.value)} />
+    </div>
+    <details className="text-base text-ink-soft">
+      <summary className="min-h-11 cursor-pointer py-2 font-bold">How calendar controls work</summary>
+      <p><strong>Sync</strong> · Keep this calendar synchronized with Google.</p>
+      <p><strong>Visible</strong> · Display this calendar’s events in FamilyHub.</p>
+      <p><strong>Editable</strong> · Allow FamilyHub to modify events when Google permissions permit.</p>
+      <p className="mb-2">Paired phones use the connected Google account’s permissions.</p>
+    </details>
+    <div className={columns + ' sticky top-0 z-10 min-h-11 border-y border-line bg-paper-deep text-center font-bold text-ink-soft'}>
+      <span className="pl-2 text-left">Calendar ({rows.length})
+        <span className="ml-3 text-sm font-medium">{error || refresh.isError ? 'Refresh failed · cached list retained'
+          : last ? 'Checked ' + new Date(last).toLocaleTimeString() : 'Waiting for calendar details'}</span>
+      </span>
+      <span>Sync</span><span>Visible</span><span>Editable</span>
+    </div>
+    {rows.map(c => <ManagedRow key={c.id} c={c} />)}
+    {!rows.length && <p className="py-5 text-center font-semibold">No matching calendars</p>}
   </section>
 }
