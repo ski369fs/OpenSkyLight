@@ -8,6 +8,12 @@ Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never co
 
 Calendar phase 1 is for isolated testing on schema 4. No live authorization, Google Cloud configuration, Cloudflare changes, Synology testing or production upgrade until separately approved. Use a dedicated test profile, Google project, test account, protected test origin and key. Never put a live grant, key or production database into automated tests.
 
+### Browser handoff regression checks
+
+For every OAuth change, run `node scripts/e2e-google.mjs` after building, plus the Google authorization unit tests. The isolated Chromium window must load the actual HTTPS landing page through the test adapter and submit the native form to the local companion. Never supply Origin manually in the positive browser test. Verify fragment removal, browser-generated Origin, the 303 Google redirect, secure host-only cookie storage and rejection of the same POST on replay. Block Google traffic in automation. Unit tests cover absent, null and foreign origins and mocked callback completion.
+
+Only the start HTML uses `Referrer-Policy: same-origin`. Forcing `no-referrer` there can cause a native POST to send `Origin: null`. Keep exact origin validation, no-referrer on other OAuth responses and plain-text completion and rejection pages. During approved live acceptance verify Safari and Chrome through Access, including the return to the same browser. Never export HAR files or log requests. Inspect only fixed `[google-oauth] rejected reason=` codes. For `origin_null` check the effective landing policy, for `host_mismatch` check host preservation, and for `browser_binding` check cookie continuity. For `already_bound` or `inactive` start a fresh invitation.
+
 ### Google Cloud setup after approval
 
 1. Select the test project in Google Cloud Console. Under APIs & Services → Library, enable Google Calendar API. Use the standard no-cost tier.

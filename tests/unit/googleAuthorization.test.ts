@@ -66,13 +66,15 @@ afterEach(() => {
 })
 
 // The only HTTP destination in this suite is a disposable local listener.
-function send(path: string, body = '', cookie = '', host = 'calendar.example') {
-  return new Promise<{ status: number; location: string; cookie: string }>((resolve, reject) => {
+function send(path: string, body = '', cookie = '', host = 'calendar.example', from: string | null = origin) {
+  return new Promise<{ status: number; location: string; cookie: string; type?: string; policy?: string }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET',
-      headers: { host, origin, cookie, 'content-type': 'application/x-www-form-urlencoded', 'content-length': body.length }
+      headers: { host, ...(from === null ? {} : { origin: from }), cookie,
+        'content-type': 'application/x-www-form-urlencoded', 'content-length': body.length }
     }, res => {
       res.resume()
       resolve({ status: res.statusCode!, location: res.headers.location ?? '',
+        type: res.headers['content-type'], policy: String(res.headers['referrer-policy']),
         cookie: res.headers['set-cookie']?.[0].split(';')[0] ?? '' })
     })
     req.on('error', reject)
@@ -110,6 +112,20 @@ async function signIn(replace = false) {
   return auth.status().accounts[0].id
 }
 
+it('rejects missing, opaque and foreign origins without logging inputs or binding the invitation', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const url = new URL((await auth.connect(credentials)).link!)
+  const body = 'ticket=' + url.hash.slice(1)
+  for (const from of [null, 'null', 'https://other.example']) {
+    expect(await send(url.pathname, body, '', url.host, from)).toMatchObject({
+      status: 403, type: 'text/plain; charset=utf-8', policy: 'no-referrer', cookie: '', location: ''
+    })
+  }
+  expect(warn.mock.calls).toEqual(['origin_missing', 'origin_null', 'origin_mismatch']
+    .map(reason => ['[google-oauth] rejected reason=' + reason]))
+  expect(await send(url.pathname, body)).toMatchObject({ status: 303, policy: 'no-referrer' })
+})
+
 it('binds one-use web authorization to the correct host, browser, state and owner decision', async () => {
   const { id, cookie, path, body } = await start()
   expect((await send('/oauth/google/start', body)).status).toBe(403)
@@ -118,7 +134,7 @@ it('binds one-use web authorization to the correct host, browser, state and owne
   expect((await send(path + 'x', '', cookie)).status).toBe(403)
   expect((await send(path + '&state=x', '', cookie)).status).toBe(403)
   expect(OAuth2Client.prototype.getToken).not.toHaveBeenCalled()
-  expect((await send(path, '', cookie)).status).toBe(200)
+  expect(await send(path, '', cookie)).toMatchObject({ status: 200, type: 'text/plain; charset=utf-8', policy: 'no-referrer' })
   expect((await send(path, '', cookie)).status).toBe(403)
   expect(auth.status().accounts).toEqual([])
   expect(() => auth.confirm(id, 'different@example.com', false)).toThrow()

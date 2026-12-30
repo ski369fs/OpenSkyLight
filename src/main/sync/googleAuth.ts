@@ -82,7 +82,11 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService,
 
   async function handleWeb(req: IncomingMessage, res: ServerResponse) {
     if (!origin || !flow?.valid() || signal().aborted) {
-      res.writeHead(403, { 'Cache-Control': 'no-store' }).end()
+      console.warn('[google-oauth] rejected reason=inactive')
+      res.writeHead(403, {
+        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; charset=utf-8'
+      }).end('Sign-in unavailable. Return to FamilyHub Settings.')
       return
     }
     await flow.handle(req, res)

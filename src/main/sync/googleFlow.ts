@@ -104,49 +104,63 @@ export function createGoogleFlow(origin: string | null, credentials: Credentials
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
-    const reject = () => res.writeHead(403).end('Sign-in unavailable. Return to FamilyHub Settings.')
+    const text = { 'Content-Type': 'text/plain; charset=utf-8' }
+    const reject = (reason: string) => {
+      console.warn('[google-oauth] rejected reason=' + reason)
+      return res.writeHead(403, text).end('Sign-in unavailable. Return to FamilyHub Settings.')
+    }
     const raw = req.url ?? ''
-    if (!valid() || consumed || !redirect || req.headers.host !== new URL(redirect).host || raw.length > 8192) return reject()
+    if (!valid() || !redirect) return reject('inactive')
+    if (consumed) return reject('consumed')
+    if (req.headers.host !== new URL(redirect).host) return reject('host_mismatch')
+    if (raw.length > 8192) return reject('url_length')
+    if (origin && raw === start && binding) return reject('already_bound')
     // The one-use invitation stays in the fragment. The browser binds it to a
     // secure host-only cookie before leaving the protected companion origin.
     if (origin && raw === start && !binding) {
       if (req.method === 'GET') {
         const script = random()
+        // no-referrer would turn the native form POST's Origin into "null".
+        res.setHeader('Referrer-Policy', 'same-origin')
         res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com; script-src 'nonce-" + script + "'")
         return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
           '<meta name="viewport" content="width=device-width"><form method="post"><input type="hidden" name="ticket">' +
           '<button>Continue to Google</button></form><script nonce="' + script + '">' +
           'document.querySelector("input").value=location.hash.slice(1);history.replaceState(null,"",location.pathname)</script>')
       }
-      if (req.method !== 'POST' || req.headers.origin !== origin ||
-        req.headers['content-type'] !== 'application/x-www-form-urlencoded' ||
-        (req.headers['content-length'] !== undefined && req.headers['content-length'] !== String(ticket.length + 7))) return reject()
+      if (req.method !== 'POST') return reject('method')
+      if (!req.headers.origin) return reject('origin_missing')
+      if (req.headers.origin === 'null') return reject('origin_null')
+      if (req.headers.origin !== origin) return reject('origin_mismatch')
+      if (req.headers['content-type'] !== 'application/x-www-form-urlencoded') return reject('content_type')
+      const length = req.headers['content-length']
+      if (length !== undefined && length !== String(ticket.length + 7)) return reject('body_length')
       req.setTimeout(10000, () => req.destroy())
       let body = ''
       for await (const chunk of req) {
         body += chunk
-        if (body.length > 64) return reject()
+        if (body.length > 64) return reject('body_length')
       }
-      if (!valid() || binding || body !== 'ticket=' + ticket) return reject()
+      if (!valid() || binding || body !== 'ticket=' + ticket) return reject('invalid_invitation')
       binding = random()
       res.setHeader('Set-Cookie', cookie + '=' + binding + '; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=300')
       return res.writeHead(303, { Location: authUrl() }).end()
     }
     const expected = origin ? callback : '/'
-    if (req.method !== 'GET' || !raw.startsWith(expected + '?')) return reject()
+    if (req.method !== 'GET' || !raw.startsWith(expected + '?')) return reject('callback_request')
     const params = new URLSearchParams(raw.slice(expected.length + 1))
-    if (params.getAll('state').length !== 1 || params.get('state') !== state) return reject()
-    if (origin && (!binding || !req.headers.cookie?.split(/;\s*/).includes(cookie + '=' + binding))) return reject()
+    if (params.getAll('state').length !== 1 || params.get('state') !== state) return reject('state_mismatch')
+    if (origin && (!binding || !req.headers.cookie?.split(/;\s*/).includes(cookie + '=' + binding))) return reject('browser_binding')
     consumed = true
     server?.close()
     if (origin) res.setHeader('Set-Cookie', cookie + '=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0')
     try {
       if (params.has('error') || params.getAll('code').length !== 1 || !params.get('code')) throw invalid(expired)
       await exchange(params.get('code')!)
-      return res.writeHead(200).end('Google sign-in verified. Confirm the account on the kitchen dashboard.')
+      return res.writeHead(200, text).end('Google sign-in verified. Confirm the account on the kitchen dashboard.')
     } catch {
       failure = 'Google sign-in failed. Check consent, scopes, client settings and connectivity, then retry.'
-      return reject()
+      return reject(params.has('error') ? 'consent_error' : 'exchange_failed')
     }
   }
 

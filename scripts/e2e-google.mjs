@@ -29,19 +29,64 @@ try {
   await page.getByRole('button', { name: 'Connect Google account' }).click()
   await page.getByAltText('Scan to start owner sign-in').waitFor()
   const link = new URL(await page.getByText(/^https:\/\/calendar\.example\/oauth\/google\/start#/).innerText())
-  const start = () => new Promise((resolve, reject) => {
-    const body = 'ticket=' + link.hash.slice(1)
-    const req = request({ hostname: '127.0.0.1', port, path: link.pathname, method: 'POST',
-      headers: { host: link.host, origin, 'content-type': 'application/x-www-form-urlencoded', 'content-length': body.length }
-    }, res => {
-      res.resume()
-      resolve(res.statusCode)
-    })
-    req.on('error', reject)
-    req.end(body)
+  // Intercept the HTTPS origin like a TLS terminator. Chromium must supply the
+  // Origin, form encoding and body itself. Block external redirects at session level.
+  const opened = app.waitForEvent('window', { timeout: 7000 })
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = new BrowserWindow({ show: false, webPreferences: { partition: 'oauth-test', sandbox: true } })
+    win.webContents.session.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] },
+      (_details, callback) => callback({ cancel: true }))
+    void win.loadURL('about:blank')
   })
-  assert.equal(await start(), 303)
-  assert.equal(await start(), 403)
+  const browser = await opened
+  browser.setDefaultTimeout(7000)
+  const start = origin + link.pathname
+  let submission
+  let redirect
+  const forward = ({ method, headers, data }) =>
+    new Promise((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port, path: link.pathname, method,
+        headers: { ...headers, host: link.host }
+      }, res => {
+        let body = ''
+        res.on('data', chunk => { body += chunk })
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }))
+      })
+      req.on('error', reject)
+      req.end(data)
+    })
+  await browser.route('**/*', async route => {
+    const r = route.request()
+    if (r.url() !== start) return route.abort()
+    const input = { method: r.method(), headers: await r.allHeaders(), data: r.postDataBuffer() }
+    if (input.method === 'POST') submission = input
+    const response = await forward(input)
+    if (response.status === 303) redirect = response
+    const forwarded = Object.fromEntries(Object.entries(response.headers)
+      .filter(([name]) => !['transfer-encoding', 'connection', 'keep-alive'].includes(name))
+      .map(([name, value]) => [name, Array.isArray(value) ? value.join('\n') : value]))
+    await route.fulfill({ ...response, headers: forwarded })
+  })
+  const landing = await browser.goto(link.href)
+  assert.equal(landing.headers()['referrer-policy'], 'same-origin')
+  assert.ok(browser.url() === start)
+  await browser.getByRole('button', { name: 'Continue to Google' }).click()
+  assert.equal(submission.headers.origin, origin)
+  assert.equal(redirect?.status, 303)
+  assert.equal(redirect.headers['referrer-policy'], 'no-referrer')
+  assert.ok(new URL(redirect.headers.location).origin === 'https://accounts.google.com')
+  const bound = await app.evaluate(async ({ session }) => {
+    const cookies = await session.fromPartition('oauth-test').cookies.get({ name: '__Host-osl-google' })
+    const c = cookies[0]
+    return cookies.length === 1 && c.secure && c.httpOnly && c.hostOnly && c.sameSite === 'lax' &&
+      c.domain === 'calendar.example' && c.path === '/'
+  })
+  assert.ok(bound, 'Chromium must store the secure host-only binding')
+  const replay = await forward(submission)
+  assert.equal(replay.status, 403)
+  assert.equal(replay.headers['content-type'], 'text/plain; charset=utf-8')
+  assert.equal(replay.headers['referrer-policy'], 'no-referrer')
+  await browser.close()
   await page.getByRole('button', { name: 'Cancel sign-in' }).click()
   await page.getByAltText('Scan to start owner sign-in').waitFor({ state: 'hidden' })
   assert.equal((await ipc('google:getStatus')).data.configured, false)

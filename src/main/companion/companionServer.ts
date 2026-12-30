@@ -235,8 +235,18 @@ export function createCompanionServer(deps: CompanionServerDeps) {
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? '/'
     if (url.startsWith('/oauth/google/')) {
-      if (!deps.googleOAuth || deps.paused?.()) return sendJson(res, 403, { ok: false })
-      void deps.googleOAuth(req, res).catch(() => res.destroy())
+      if (!deps.googleOAuth || deps.paused?.()) {
+        console.warn('[google-oauth] rejected reason=unavailable')
+        res.writeHead(403, {
+          'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; charset=utf-8'
+        }).end('Sign-in unavailable. Return to FamilyHub Settings.')
+        return
+      }
+      void deps.googleOAuth(req, res).catch(() => {
+        console.warn('[google-oauth] rejected reason=request_failed')
+        res.destroy()
+      })
       return
     }
     if (url === '/api/pair') {
