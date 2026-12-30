@@ -67,7 +67,8 @@ try {
   assert.deepEqual((await namesInView()).slice(0, 7), ['Basketball', 'Birthdays', 'Carpool', 'Family plans', 'Parents', 'School holidays', 'After-school clubs'])
   assert.ok(await toggle('Allow editing School holidays').isDisabled())
   assert.ok(await toggle('Show After-school clubs').isDisabled())
-  await manager.getByText('Sync error').waitFor()
+  // Other synthetic calendars may also report errors once the offline scheduler runs.
+  await toggle('Sync Carpool').locator('..').getByText('Sync error', { exact: true }).waitFor()
   for (const theme of ['light', 'dark']) {
     await page.evaluate(t => window.osl.invoke('settings:set', { patch: { theme: t } }), theme)
     await page.waitForFunction(t => document.documentElement.classList.contains('dark') === (t === 'dark'), theme)
