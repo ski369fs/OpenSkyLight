@@ -4,7 +4,14 @@ Keep actual addresses, host paths, credentials, pairing URLs and backup location
 
 Optional `DEPLOYMENT.local.md` may hold private infrastructure details. Never commit it or put credentials, tokens or pairing links in it. Git ignores this file, but the Dockerfile copies the build context. Use a clean build context that excludes local notes.
 
-## family-v1.5.0 recipe candidate
+## family-v1.5.0 production
+
+The owner confirmed production at `26a295c60d0ecc6ab5ea26fe7bbfa5fed925dffd`. Verified Synology candidate image ID `sha256:0f1af2d63b4dae8499e3871c32110fb94066e3173917d82d8204a1d093e10c78`.
+
+- [Hosted Windows and Linux CI](https://github.com/ski369fs/OpenSkyLight/actions/runs/52611402511) passed with 380 unit tests and 17 offline suites. The Synology build, disposable offline verification, three restarts and pre-upgrade backup file comparison passed.
+- Production events, tasks and settings are intact. The owner verified recipe sharing and ingredient scaling. Keyboard responsiveness is good and stuck keys appear resolved.
+- Single-finger scrolling failed on the kitchen hardware. The owner accepted this limitation and deferred investigation beyond v1.6.0.
+- Production schema 3 integrity and the rollback image tag remain independently unconfirmed. Verify both before relying on rollback. Keep the pre-upgrade backup location private. The procedures below are checklists, not evidence of additional completed tests.
 
 ### Phone sharing
 

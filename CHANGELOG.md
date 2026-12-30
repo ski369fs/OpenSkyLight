@@ -1,6 +1,8 @@
 # Family changelog
 
-## family-v1.5.0 — Release candidate
+## family-v1.5.0 — Deployed
+
+The owner confirmed production recipe sharing and scaling, responsive typing and preserved events, tasks and settings. Stuck keys appear resolved.
 
 - Make each on-screen key press a single edit, including Backspace. Reduce kiosk tap traffic, cancel interrupted touch gestures and release held X11 input when the last viewer disconnects.
 
@@ -9,8 +11,8 @@
 - Send a public recipe link from a paired companion or import it on the dashboard. Browse Inbox, All Recipes and Recent. Sharing uses the existing pairing and requires one explicit Send tap.
 - Cook offline with grouped ingredients, checkmarks, larger text, highlighted steps and a resumable cooking view. Incomplete or conflicting recipes retain the source link for phone handoff.
 - Retry link-only and failed imports in place. Recipe retrieval now supports Windows system trust and bounded compressed responses. Recipe cards retain their group headings when structured data agrees.
-- Swipe with one finger on the kiosk to scroll. Hold before moving to drag. Desktop noVNC remains unchanged.
-- Schema 3 adds recipe details and durable imports. Keep a complete matching schema 2 backup for rollback. See [upgrade and acceptance](DEPLOYMENT.md#family-v150-recipe-candidate).
+- **Known issue:** Single-finger scrolling fails on the physical kitchen display. The owner accepted this limitation and deferred it beyond v1.6.0.
+- Schema 3 adds recipe details and durable imports. Keep a complete matching schema 2 backup for rollback. See [upgrade and acceptance](DEPLOYMENT.md#family-v150-production).
 
 ## family-v1.4.0 — Deployed
 

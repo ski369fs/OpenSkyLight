@@ -201,7 +201,7 @@ Reuse [weatherService.ts](src/main/services/weatherService.ts), WeatherHeader, s
 
 ## family-v1.5.0 — FamilyHub Recipes and single-finger scrolling
 
-Candidate on `feature/kitchen-recipes`. The owner confirmed iPhone and Windows recipe testing before the multiplier change. Synology, physical touchscreen and multiplier acceptance remain outstanding. See [acceptance and rollback](DEPLOYMENT.md#family-v150-recipe-candidate).
+Deployed at `26a295c`. The owner accepted recipe sharing, scaling and keyboard responsiveness. **Known issue:** Single-finger scrolling does not work on the physical kitchen display despite passing synthetic gesture tests. The owner accepted the limitation. Defer investigation and correction beyond v1.6.0. See [acceptance and rollback](DEPLOYMENT.md#family-v150-production).
 
 - All authenticated paired companions can submit recipes by default. Keep the existing local and remote HTTPS origin and Cloudflare Access protection. No separate sharing approval or shortcut list. Prefer opening a companion import page from the tested iPhone Shortcut with only the recipe URL. Require an explicit Send tap for externally supplied links. Never embed a companion bearer in a link or shortcut.
 - Verify which browser or installed app receives the link, pairing storage, Access expiry and return from login on a physical iPhone. If needed, evaluate one-time setup from a paired companion for a submit-only credential tied to that pairing. Revocation or eviction must invalidate all derived access.
