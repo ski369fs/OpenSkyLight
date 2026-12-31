@@ -1,9 +1,10 @@
+import { runSplit } from './seriesSplit'
 import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
 import { calendars, events, syncOutbox as queue } from '../db/schema'
 import { activeCalendar, current, editable, type Binding } from '../services/calendarPolicy'
 import { collision, matchesInstance, resolveInstance } from './googleInstance'
-import { gItemToMapped, rowToGResource, type GEventItem } from './googleMap'
+import { simpleSeries, gItemToMapped, rowToGResource, type GEventItem } from './googleMap'
 import { httpStatus, type GoogleSync } from './googleSync'
 import { applyVersion, differences, patch, snapshot, version, type Field, type Job, type Version } from './pending'
 import { retry } from './retry'
@@ -50,6 +51,8 @@ export function createOutboxWorker(deps: {
     let uncertain = job.state === 'uncertain'
     const deciding = job.reason === 'choose_google' || job.reason === 'choose_local'
     if (row.blockedReason && !(deciding && row.blockedReason === 'concurrent_change') && !(uncertain && row.blockedReason === 'remote_mutation_uncertain')) return block(row.blockedReason)
+    if (!Object.hasOwn(local, 'googleColorId')) local.googleColorId = row.googleColorId
+    if (!Object.hasOwn(base, 'googleColorId')) base.googleColorId = row.googleColorId
     if (differences(snapshot(db, row), local).length) return block('local_version_changed')
     if (job.masterId && !master) return block('remote_instance_unresolved')
     if (master && master.dirty && !master.blockedReason) return
@@ -58,7 +61,7 @@ export function createOutboxWorker(deps: {
       (master ? matchesInstance(master, job.originalStart!, item) : !item.recurringEventId && !item.originalStartTime)
     const finish = (item?: GEventItem, data?: Version) => db.transaction(() => {
       if (data) applyVersion(db, row.id, data)
-      db.update(events).set({ dirty: false, blockedReason: null, providerEventId: id,
+      db.update(events).set({ seriesSafe: item ? simpleSeries(item) : row.seriesSafe, dirty: false, blockedReason: null, providerEventId: id,
         etag: item?.etag ?? row.etag, icalUid: item?.iCalUID ?? row.icalUid,
         googleColorId: item ? item.colorId ?? null : row.googleColorId,
         remoteUpdatedAt: item?.updated ?? row.remoteUpdatedAt }).where(event).run()
@@ -147,21 +150,21 @@ export function createOutboxWorker(deps: {
       if (!creating && !etag) return block('remote_instance_unresolved')
       const headers: Record<string, string> = etag && !creating ? { 'If-Match': etag } : {}
       const opts = { retry: false, headers }
-      const body = creating ? { ...rowToGResource(local), id,
+      const body = creating ? { ...rowToGResource(local), id, ...(local.googleColorId ? { colorId: local.googleColorId } : {}),
         extendedProperties: { private: { osl_operation: job.id, osl_people: local.personIds.join(',') } } }
         : patch(local, fields, base, !!master)
       // Persist before crossing the network boundary. A process crash must lead to a read, never a blind replay.
       operation({ state: 'uncertain', reason: 'interrupted', remoteId: id })
       submitted = true
       if (deleting) {
-        const response = await client.events.delete(target, opts)
+        const response = await client.events.delete({ ...target, sendUpdates: 'none' }, opts)
         const data = response.data as unknown as GEventItem | undefined
         if (!valid() || collision(db, row, id) || response.status !== 204 || (data && Object.keys(data).length)) return markUncertain()
         return finish()
       }
       const response = creating
-        ? await client.events.insert({ calendarId, requestBody: body }, opts)
-        : await client.events.patch({ ...target, requestBody: body }, opts)
+        ? await client.events.insert({ calendarId, sendUpdates: 'none', requestBody: body }, opts)
+        : await client.events.patch({ ...target, sendUpdates: 'none', requestBody: body }, opts)
       const item = response.data
       const value = valid() && identity(item) && item.etag && item.status !== 'cancelled' && mapped(item)
       if (!value || differences(value, local).some(f => fields.includes(f)) ||
@@ -202,12 +205,16 @@ export function createOutboxWorker(deps: {
     const now = new Date().toISOString()
     if (!editable(cal) || (cal.retryAt && cal.retryAt > now)) return false
     const jobs = db.select().from(queue).where(and(eq(queue.calendarId, cal.id), eq(queue.entity, 'event'),
-      inArray(queue.state, ['pending', 'uncertain']), or(isNull(queue.nextAttemptAt), lte(queue.nextAttemptAt, now))))
+      inArray(queue.state, ['pending', 'uncertain','split']), or(isNull(queue.nextAttemptAt), lte(queue.nextAttemptAt, now))))
       .orderBy(asc(queue.createdAt)).all()
     jobs.sort((a, b) => Number(!!a.masterId) - Number(!!b.masterId))
     for (const job of jobs) {
       if (deps.paused?.() || !current(db, cal, true)) break
       if ((db.select().from(calendars).where(eq(calendars.id, cal.id)).get()?.retryAt ?? '') > now) break
+      if (job.coordination) {
+        if (job.state === 'split' && !job.dependsOn) await runSplit(db, sync, cal, job, deps.paused)
+        continue
+      }
       await push(cal, job)
     }
     return jobs.length > 0

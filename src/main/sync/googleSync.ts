@@ -112,6 +112,9 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
       const reserved = new Set(tx.select().from(syncOutbox).where(and(eq(syncOutbox.calendarId, cal.id),
         eq(syncOutbox.op, 'create'))).all().filter(j => j.state !== 'done').map(j => j.remoteId))
 
+      for (const move of tx.select().from(syncOutbox).where(and(eq(syncOutbox.reason, 'move_uncertain'),
+        eq(syncOutbox.remote, cal.id))).all()) reserved.add(move.remoteId)
+
       const upsertOne = (m: MappedEvent, recurringLocalId: string | null): void => {
         seen.add(m.providerEventId)
         if (reserved.has(m.providerEventId)) return
@@ -152,6 +155,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
         if (existing?.dirty || (m.status === 'cancelled' && !recurringLocalId)) return
 
         const fields = {
+          seriesSafe: m.seriesSafe,
           googleColorId: m.colorId,
           title: m.title,
           description: m.description,
@@ -175,7 +179,7 @@ export function createGoogleSync(deps: { db: AppDb; auth: GoogleAuth; deviceTz: 
 
         let localId: string
         if (existing) {
-          if (existing.etag && m.etag && existing.etag === m.etag && existing.status === m.status && existing.googleColorId === m.colorId && !existing.deletedAt) return
+          if (existing.etag && m.etag && existing.etag === m.etag && existing.status === m.status && existing.seriesSafe === m.seriesSafe && existing.googleColorId === m.colorId && !existing.deletedAt) return
           tx.update(events).set(fields).where(eq(events.id, existing.id)).run()
           localId = existing.id
         } else {

@@ -120,7 +120,7 @@ it.each(['2026-03-27T10:00:00+03:00', '2026-10-25T10:00:00+02:00', '2027-01-01T0
 it.each([true, false])('validates original identity before intentional deletion (moved=%s)', async moved => {
   await edit(moved, true)
   await drain()
-  expect(remote.delete.mock.calls[0][0]).toEqual({ calendarId: 'shared', eventId: 'opaque' })
+  expect(remote.delete.mock.calls[0][0]).toEqual({ calendarId: 'shared', eventId: 'opaque', sendUpdates: 'none' })
   expect(remote.patch).not.toHaveBeenCalled()
   expect(exception()).toMatchObject({ dirty: 0, status: 'cancelled' })
 })
@@ -363,7 +363,7 @@ it('upgrades schema 4 without merging calendar or event collisions and preserves
   old.close()
   handle = openDatabase(join(dir, 'v4.db'))
   const service = createCalendarService(handle.db)
-  expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(6)
+  expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(7)
   expect(service.manage().filter(c => c.quarantined)).toHaveLength(2)
   expect(service.manage().find(c => c.id === 'g')).toMatchObject({ conflicts: 1, pending: 1, enabled: true })
   await createDiscovery(handle.db, auth, sync, signal).refresh()

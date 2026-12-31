@@ -130,7 +130,8 @@ export function expandOccurrences(
     }
     if (parsed) {
       parsed.dtstart = toFloating(seriesStart)
-      if (parsed.until) {
+      // DATE limits are inclusive local dates, even west of UTC.
+      if (parsed.until && !/(?:^|;)UNTIL=\d{8}(?:;|$)/i.test(master.rrule)) {
         // UNTIL is a real UTC instant; move it into the event zone, then make it floating
         const u = DateTime.fromJSDate(parsed.until, { zone: 'utc' }).setZone(zone)
         parsed.until = toFloating(u)

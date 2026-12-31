@@ -68,6 +68,7 @@ export type IpcContract = {
   'events:get': { req: { id: string }; res: EventDto | null }
   'events:create': { req: EventCreateInput; res: EventDto }
   'events:update': { req: EventUpdateInput; res: void }
+  'events:move': { req: { id: string; destination: string; confirmed: true }; res: void }
   'events:delete': { req: EventDeleteInput; res: void }
 
   'google:getStatus': {
@@ -87,7 +88,7 @@ export type IpcContract = {
   'google:disconnect': { req: { accountId: string }; res: void }
   'google:catalog': { req: void; res: ManagedCalendar[] }
   'google:refresh': { req: void; res: void }
-  'google:resolve': { req: { id: string; revision: number; choice: 'local' | 'google' }; res: void }
+  'google:resolve': { req: { id: string; revision: number; choice: 'local' | 'google' | 'verify' }; res: void }
   'google:configure': { req: { id: string; enabled?: boolean; allowEditing?: boolean; reviewed?: true; resume?: true }; res: void }
   'calendars:preferences': { req: { id: string; visible?: boolean; color?: string | null }; res: void }
   'calendars:default': { req: { id: string | null }; res: void }
@@ -191,6 +192,7 @@ export type IpcContract = {
   'sync:getStatus': {
     req: void
     res: {
+      live?: boolean
       state: 'idle' | 'syncing' | 'error'
       lastError: string | null
       calendars: {

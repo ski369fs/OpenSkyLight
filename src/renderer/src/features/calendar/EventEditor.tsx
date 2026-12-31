@@ -13,6 +13,8 @@ import { useWeekStartsOn } from './useCalendarData'
 const WEEKDAY_SHORT = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
 interface FormState {
+  description: string
+  color: string | null
   title: string
   calendarId: string
   personIds: string[]
@@ -25,33 +27,38 @@ interface FormState {
   recurrence: RecurrenceInput | null
 }
 
-function occurrenceToForm(occ: OccurrenceDto, location: string, recurrence: RecurrenceInput | null): FormState {
-  const start = DateTime.fromISO(occ.start, { zone: 'utc' }).setZone(ZONE)
-  const end = DateTime.fromISO(occ.end, { zone: 'utc' }).setZone(ZONE)
+function occurrenceToForm(occ: OccurrenceDto, zone: string, description: string, color: string | null, location: string, recurrence: RecurrenceInput | null): FormState {
+  const start = DateTime.fromISO(occ.start, { zone: 'utc' }).setZone(zone)
+  const end = DateTime.fromISO(occ.end, { zone: 'utc' }).setZone(zone)
   const lastDay = end > start ? end.minus({ milliseconds: 1 }) : end
   return {
+    description, color,
     title: occ.title,
     calendarId: occ.calendarId,
     personIds: occ.personIds,
     allDay: occ.allDay,
     date: start.toISODate()!,
-    endDate: lastDay.toISODate()!,
+    endDate: (occ.allDay ? lastDay : end).toISODate()!,
     startMin: start.hour * 60 + start.minute,
-    endMin: occ.allDay ? 600 : Math.max(end.hour * 60 + end.minute, 15),
+    endMin: occ.allDay ? 600 : end.hour * 60 + end.minute,
     location,
     recurrence
   }
 }
 
-function formTimes(form: FormState): { start: string; end: string } {
-  const day = DateTime.fromISO(form.date, { zone: ZONE })
+function formTimes(form: FormState, zone: string): { start: string; end: string } {
+  const day = DateTime.fromISO(form.date, { zone })
   if (form.allDay) {
     const start = day.startOf('day')
-    const endDay = DateTime.fromISO(form.endDate < form.date ? form.date : form.endDate, { zone: ZONE })
+    const endDay = DateTime.fromISO(form.endDate < form.date ? form.date : form.endDate, { zone })
     return { start: start.toUTC().toISO()!, end: endDay.plus({ days: 1 }).startOf('day').toUTC().toISO()! }
   }
-  const start = day.startOf('day').plus({ minutes: form.startMin })
-  const end = day.startOf('day').plus({ minutes: form.endMin })
+  const wall = (date: string, minutes: number) => {
+    const dt = DateTime.fromISO(date, { zone }).set({ hour: Math.floor(minutes / 60), minute: minutes % 60 })
+    return dt.hour * 60 + dt.minute === minutes && dt.getPossibleOffsets().length === 1 ? dt : DateTime.invalid('DST transition')
+  }
+  const start = wall(form.date, form.startMin)
+  const end = wall(form.endDate, form.endMin)
   return { start: start.toUTC().toISO()!, end: end.toUTC().toISO()! }
 }
 
@@ -82,6 +89,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
         ? writableCalendars.find(c => c.id === settings.defaultCalendarId)
         : writableCalendars.find(c => c.primary) ?? writableCalendars.find(c => c.provider === 'google') ?? writableCalendars[0]
       return {
+        description: '', color: null,
         title: '',
         calendarId: preferred?.id ?? '',
         personIds: [],
@@ -95,13 +103,14 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
       }
     }
     if (!detail) return null
-    return occurrenceToForm(occ!, detail.location ?? '', occ!.eventId === occ!.masterId ? detail.recurrence : null)
+    return occurrenceToForm(occ!, detail.tz, detail.description ?? '', detail.googleColorId ?? null, detail.location ?? '', occ!.eventId === occ!.masterId ? detail.recurrence : null)
     // For exception rows the recurrence lives on the master; editing one occurrence never edits the rule.
   }, [editor, detail, occ, writableCalendars, settings])
 
   const [form, setForm] = useState<FormState | null>(null)
   const [scopeAsk, setScopeAsk] = useState<'save' | 'delete' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [destination, setDestination] = useState('')
   const state = form ?? initial
 
   if (!state) {
@@ -111,11 +120,18 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
   const isRecurringSeries = occ?.isRecurring ?? false
   const recurrenceChanged = JSON.stringify(state.recurrence) !== JSON.stringify(initial?.recurrence ?? null)
-  const valid = writableCalendars.some(c => c.id === state.calendarId) && state.title.trim().length > 0 && (state.allDay || state.endMin > state.startMin)
+  const selected = calendars.find(c => c.id === state.calendarId)
+  const google = selected?.provider === 'google'
+  const zone = detail?.tz || (state.allDay && selected?.zone) || ZONE
+  const times = formTimes(state, zone)
+  const validTimes = state.endDate >= state.date && Date.parse(times.end) > Date.parse(times.start)
+  const valid = writableCalendars.some(c => c.id === state.calendarId) && state.title.trim().length > 0 && validTimes
 
   const buildChanges = (): EventPatch => {
     const changes: EventPatch = {}
     if (!initial) return changes
+    if (state.description !== initial.description) changes.description = state.description || null
+    if (google && state.color !== initial.color) changes.googleColorId = state.color
     if (state.title !== initial.title) changes.title = state.title.trim()
     if (state.location !== initial.location) changes.location = state.location.trim() || null
     if (JSON.stringify([...state.personIds].sort()) !== JSON.stringify([...initial.personIds].sort()))
@@ -127,11 +143,11 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
       state.startMin !== initial.startMin ||
       state.endMin !== initial.endMin
     if (timesChanged) {
-      const t = formTimes(state)
+      const t = times
       changes.start = t.start
       changes.end = t.end
       changes.allDay = state.allDay
-      changes.tz = ZONE
+      changes.tz = zone
     }
     if (recurrenceChanged) changes.recurrence = state.recurrence
     return changes
@@ -139,7 +155,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
   const save = (scope: EditScope = 'all'): void => {
     if (editor.mode === 'create') {
-      const t = formTimes(state)
+      const t = times
       mutations.create.mutate(
         {
           calendarId: state.calendarId,
@@ -147,7 +163,9 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
           location: state.location.trim() || null,
           start: t.start,
           end: t.end,
-          tz: ZONE,
+          tz: zone,
+          description: state.description || null,
+          ...(google && state.color ? { googleColorId: state.color } : {}),
           allDay: state.allDay,
           personIds: state.personIds,
           recurrence: state.recurrence
@@ -204,7 +222,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
   return (
     <Sheet open onClose={onClose} title={editor.mode === 'create' ? 'New event' : 'Edit event'} wide>
-      <div className="flex flex-col gap-5 pb-2">
+      <div className="flex flex-col gap-3 pb-2">
         <OskInput
           value={state.title}
           onChange={(title) => patch({ title })}
@@ -246,8 +264,10 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto]">
+        <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_auto]">
           <DateField label={state.allDay ? 'First day' : 'Date'} value={state.date} weekStartsOn={weekStartsOn} onChange={(date) => patch({ date, endDate: state.endDate < date ? date : state.endDate })} />
+          <DateField label={state.allDay ? 'Last day' : 'End date'} value={state.endDate} weekStartsOn={weekStartsOn} onChange={(endDate) => patch({ endDate })} />
           <div className="flex items-end gap-3 pb-1">
             <div>
               <FieldLabel>All day</FieldLabel>
@@ -256,9 +276,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
           </div>
         </div>
 
-        {state.allDay ? (
-          <DateField label="Last day" value={state.endDate} weekStartsOn={weekStartsOn} onChange={(endDate) => patch({ endDate })} />
-        ) : (
+        {!state.allDay && (
           <div className="grid grid-cols-2 gap-4">
             <TimeField
               label="Starts"
@@ -266,14 +284,19 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
               timeFormat={timeFormat}
               onChange={(startMin) => {
                 const duration = state.endMin - state.startMin
-                patch({ startMin, endMin: Math.min(startMin + Math.max(duration, 15), 24 * 60 - 5) })
+                patch(state.endDate !== state.date ? { startMin } : { startMin, endMin: Math.min(startMin + Math.max(duration, 15), 24 * 60 - 5) })
               }}
             />
             <TimeField label="Ends" minutes={state.endMin} timeFormat={timeFormat} onChange={(endMin) => patch({ endMin })} />
           </div>
         )}
 
-        <div>
+        </div>
+        <div className="text-sm font-semibold text-ink-soft">{zone} · {selected?.name}
+          {detail?.pending && ' · Waiting for Google'}
+          {!validTimes && ' · Choose a later end and avoid skipped or ambiguous hours.'}
+        </div>
+        {google && isRecurringSeries ? <p>Repeating event · Change its pattern in Google to preserve exceptions.</p> : <div>
           <FieldLabel>Repeats</FieldLabel>
           <div className="flex flex-wrap items-center gap-2">
             {recurOptions.map((opt) => {
@@ -290,7 +313,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
                           : {
                               freq: opt.value as RecurrenceInput['freq'],
                               ...(opt.value === 'weekly'
-                                ? { byWeekdays: [DateTime.fromISO(state.date, { zone: ZONE }).weekday - 1] }
+                                ? { byWeekdays: [DateTime.fromISO(state.date, { zone }).weekday - 1] }
                                 : {})
                             }
                     })
@@ -338,7 +361,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
                       ...state.recurrence!,
                       untilDate: state.recurrence!.untilDate
                         ? undefined
-                        : DateTime.fromISO(state.date, { zone: ZONE }).plus({ months: 3 }).toISODate()!
+                        : DateTime.fromISO(state.date, { zone }).plus({ months: 3 }).toISODate()!
                     }
                   })
                 }
@@ -358,9 +381,12 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
               />
             </div>
           )}
-        </div>
+        </div>}
 
-        <OskInput value={state.location} onChange={(location) => patch({ location })} placeholder="Location (optional)" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <OskInput value={state.description} onChange={description => patch({ description })} placeholder="Description (optional)" />
+          <OskInput value={state.location} onChange={(location) => patch({ location })} placeholder="Location (optional)" />
+        </div>
 
         {editor.mode === 'create' && (
           <div>
@@ -376,7 +402,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
                     key={c.id}
                     type="button"
 
-                    onClick={() => patch({ calendarId: c.id })}
+                    onClick={() => patch({ calendarId: c.id, color: null })}
                     className={`pressable flex min-h-12 items-center gap-2 rounded-full border-2 px-4 text-base font-bold disabled:opacity-50 ${
                       on ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink-soft'
                     }`}
@@ -390,7 +416,26 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
           </div>
         )}
 
-        <div className="mt-2 flex items-center gap-3">
+        {google && selected?.palette && Object.keys(selected.palette).length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <button className="min-h-12 px-3 font-bold" onClick={() => patch({ color: null })}>{!state.color && '✓ '}Calendar color</button>
+            {Object.entries(selected.palette).map(([id, paint]) =>
+              <button key={id} aria-label={'Event color ' + id} aria-pressed={state.color === id}
+                className="grid size-12 place-items-center" onClick={() => patch({ color: id })}>
+                <span className="grid size-8 place-items-center rounded-full font-bold" style={{ backgroundColor: paint.background, color: paint.foreground }}>{state.color === id && '✓'}</span>
+              </button>)}
+          </div>
+        )}
+        {detail?.canMove && !occ?.readOnly && !form && <div className="flex flex-wrap gap-2">
+          {writableCalendars.filter(c => c.provider === 'google' && c.id !== state.calendarId).map(c =>
+            <button key={c.id} className="min-h-12 rounded-xl bg-card px-4 font-bold" onClick={() => setDestination(c.id)}>Move to {c.name}</button>)}
+        </div>}
+        <Dialog open={!!destination} title="Move event online?" onClose={() => setDestination('')}>
+          <p>Moving to {calendars.find(c => c.id === destination)?.name} changes the organizer. Only events without guests can move. No invitations will be sent.</p>
+          <BigButton disabled={mutations.move.isPending} onClick={() => mutations.move.mutate({ id: detail!.id, destination }, { onSuccess: onClose })}>Confirm move</BigButton>
+          <BigButton variant="ghost" onClick={() => setDestination('')}>Cancel</BigButton>
+        </Dialog>
+        <div className="sticky bottom-0 flex items-center gap-3 bg-paper py-2">
           {editor.mode === 'edit' && !occ?.readOnly && (
             <BigButton variant="danger" onClick={onDeleteTap}>
               Delete
@@ -409,6 +454,8 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
       <ScopeDialog
         open={scopeAsk !== null}
         intent={scopeAsk ?? 'save'}
+        protect={google && !detail?.canSplit}
+        singleOnly={google && (occ?.eventId !== occ?.masterId || (!detail?.canSplit && scopeAsk === 'save' && !!buildChanges().start))}
         hideThis={scopeAsk === 'save' && recurrenceChanged}
         onClose={() => setScopeAsk(null)}
         onPick={(scope) => {
@@ -435,12 +482,15 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 function ScopeDialog({
   open,
   intent,
+  protect, singleOnly,
   hideThis,
   onClose,
   onPick
 }: {
   open: boolean
   intent: 'save' | 'delete'
+  protect?: boolean
+  singleOnly?: boolean
   hideThis?: boolean
   onClose: () => void
   onPick: (scope: EditScope) => void
@@ -454,12 +504,12 @@ function ScopeDialog({
             Just this one
           </BigButton>
         )}
-        <BigButton variant="ghost" onClick={() => onPick('following')}>
+        {protect ? <p>Following events protected. Check pending changes, exceptions or complex rules in Google.</p> : <BigButton variant="ghost" onClick={() => onPick('following')}>
           This and following
-        </BigButton>
-        <BigButton variant={intent === 'delete' ? 'danger' : 'primary'} onClick={() => onPick('all')}>
+        </BigButton>}
+        {!singleOnly && <BigButton variant={intent === 'delete' ? 'danger' : 'primary'} onClick={() => onPick('all')}>
           All events in the series
-        </BigButton>
+        </BigButton>}
       </div>
     </Dialog>
   )

@@ -130,6 +130,10 @@ function ManagedRow({ c }: { c: ManagedCalendar }) {
         {c.googleHidden && ' · Hidden in Google'}{c.quarantined && ' · Duplicate or incomplete binding'}
         {c.lastSyncedAt ? ' · Last synced ' + new Date(c.lastSyncedAt).toLocaleString() : active && ' · Awaiting first sync'}</p>
       {c.syncError && <p className="break-words text-ember-deep">{c.syncError}</p>}
+      {c.splits?.map(item => <BigButton key={item.id} variant="ghost" disabled={resolve.isPending}
+        onClick={() => resolve.mutate({ id: item.id, revision: item.revision, choice: 'verify' })}>
+        Recheck both series in Google · {item.title}
+      </BigButton>)}
       {c.review.map(item => <BigButton key={item.id} variant="ghost" onClick={() => setReview(item)}>
         Review conflict · {item.title}
       </BigButton>)}

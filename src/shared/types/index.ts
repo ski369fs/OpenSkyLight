@@ -34,6 +34,7 @@ export interface CalendarConflict {
 }
 export interface ManagedCalendar extends CalendarDto {
   review: CalendarConflict[]
+  splits?: { id: string; revision: number; title: string }[]
   retryMessage: string | null
   enabled: boolean
   allowEditing: boolean
@@ -51,6 +52,8 @@ export interface ManagedCalendar extends CalendarDto {
   syncError: string | null
 }
 export interface CalendarDto {
+  zone?: string | null
+  palette?: Record<string, { background: string; foreground: string }>
   primary?: boolean
   override?: string | null
   foreground?: string
@@ -90,6 +93,10 @@ export interface RecurrenceInput {
 export type EventStatus = 'confirmed' | 'cancelled'
 
 export interface EventDto {
+  googleColorId?: string | null
+  pending?: boolean
+  canSplit?: boolean
+  canMove?: boolean
   id: string
   calendarId: string
   title: string
@@ -134,6 +141,7 @@ export interface OccurrenceDto {
 }
 
 export interface EventPatch {
+  googleColorId?: string | null
   title?: string
   description?: string | null
   location?: string | null
@@ -147,6 +155,7 @@ export interface EventPatch {
 }
 
 export interface EventCreateInput {
+  googleColorId?: string | null
   calendarId: string
   title: string
   description?: string | null

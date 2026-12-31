@@ -9,7 +9,7 @@ try {
   const initial = await launchApp({ userData })
   await initial.app.close()
   const db = new Database(join(userData, 'openskylight.db'))
-  assert.equal(db.pragma('user_version', { simple: true }), 6)
+  assert.equal(db.pragma('user_version', { simple: true }), 7)
   db.exec(`
     INSERT INTO google_accounts(id,email,is_primary) VALUES('owner','household@example.invalid',1);
     INSERT INTO calendars(id,provider,name,google_account_id,google_calendar_id,google_bg,enabled,visible,access_role,
@@ -43,6 +43,9 @@ try {
     remote,state,reason,fields) VALUES('0194d162-1234-7def-8012-000000000010','practice','update',?,'x','demo-1','abc123',
     'owner','remote-1',?,'blocked','concurrent_change','["location"]')`)
     .run(JSON.stringify(local), JSON.stringify({ value: { ...local, location: 'West gym' }, etag: 'fixture' }))
+  db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('google.eventPalette',?)")
+    .run(JSON.stringify(Object.fromEntries(['#368876','#e19738','#3464c5','#80489a','#cc586a'].map((background,i) =>
+      [String(i+1), { background, foreground: '#ffffff' }]))))
   db.close()
   const { app, page } = running = await launchApp({ userData })
   page.setDefaultTimeout(8000)
@@ -66,10 +69,25 @@ try {
   await snap('filters', 1920, 1080)
   await snap('filters', 1280, 800)
   await page.reload()
+  await button('Week').click()
+  await button('Add event').click()
+  await page.getByPlaceholder("What's happening?").fill('Family picnic')
+  await page.getByPlaceholder('Description (optional)').fill('Bring blankets and a picnic basket')
+  await page.getByPlaceholder('Location (optional)').fill('Community park')
+  await button('Event color 3').click()
+  await page.evaluate(() => document.activeElement?.blur())
+  await snap('editor', 1920, 1080)
+  await snap('editor', 1280, 800)
+  await button('Save').click()
+  await page.getByPlaceholder("What's happening?").waitFor({ state: 'hidden' })
+  await page.reload()
   await button('Settings').click()
   await button('Calendars').click()
   await toggle('Sync Family plans').waitFor()
-  await toggle('Sync Family plans').locator('..').getByText(/1 pending/).waitFor()
+  await toggle('Sync Family plans').locator('..').getByText(/2 pending/).waitFor()
+  await button('Sync now').evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await snap('live', 1920, 1080)
+  await snap('live', 1280, 800)
   const manager = page.getByRole('region', { name: 'Manage calendars' })
   const namesInView = () => manager.getByRole('switch', { name: /^Sync / }).evaluateAll(nodes =>
     nodes.map(node => node.getAttribute('aria-label').slice(5)))

@@ -111,6 +111,7 @@ const MUTATION_DOMAINS: Partial<Record<IpcChannel, MutationDomain>> = {
   'calendars:delete': 'calendars',
   'events:create': 'events',
   'events:update': 'events',
+  'events:move': 'events',
   'events:delete': 'events',
   'google:confirm': 'calendars',
   'google:disconnect': 'calendars',
@@ -177,6 +178,10 @@ export async function dispatch<K extends IpcChannel>(
     const req = entry.schema ? entry.schema.parse(payload) : payload
     const data = (await entry.fn(req)) as IpcContract[K]['res']
     const domain = MUTATION_DOMAINS[channel]
+    if ((domain === 'events' || domain === 'calendars') && !services.observance.signal().aborted) {
+      services.syncManager?.wake?.()
+      services.companion?.invalidateCalendars?.()
+    }
     if (domain) broadcast('push:dataChanged', { domain })
     return { ok: true, data }
   } catch (err) {
@@ -280,6 +285,8 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('events:get', s.idSchema, (req) => services.events.getEvent(req.id))
   handle('events:create', s.eventCreateSchema, (req) => services.events.create(req))
   handle('events:update', s.eventUpdateSchema, (req) => services.events.update(req))
+  handle('events:move', z.strictObject({ id: z.string().min(1), destination: z.string().min(1), confirmed: z.literal(true) }),
+    req => services.syncManager.move(req))
   handle('events:delete', s.eventDeleteSchema, (req) => services.events.remove(req))
 
   const google = services.googleAuth
@@ -310,7 +317,7 @@ export function buildChannelTable(services: Services): ChannelTable {
   handle('google:catalog', null, () => services.calendars.manage())
   handle('google:refresh', null, () => services.syncManager.refreshCalendars())
   handle('google:resolve', z.strictObject({ id: z.string().uuid(), revision: z.number().int().positive(),
-    choice: z.enum(['local', 'google']) }), req => {
+    choice: z.enum(['local', 'google', 'verify']) }), req => {
     services.calendars.resolve(req)
     services.syncManager.syncNow()
   })

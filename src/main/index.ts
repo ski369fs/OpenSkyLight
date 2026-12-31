@@ -1,3 +1,4 @@
+import { createWatches } from './sync/googleWatches'
 import { createRecipeService } from './services/recipeService'
 import { app, BrowserWindow, powerMonitor } from 'electron'
 import { familyVersion } from '../../package.json'
@@ -75,6 +76,8 @@ if (!gotLock) {
     const previewAt = isolatedTest && process.env.OSL_OBSERVANCE_PREVIEW_AT
     const previewOffset = previewAt ? Date.parse(previewAt) - Date.now() : 0
     const clock = () => Date.now() + previewOffset
+    let catchUp: (() => void) | undefined
+    let wasActive = false
     let resumeImports: (() => void) | undefined
     const observance = createObservanceController({
       settings, auth, clock, previewOffset,
@@ -82,6 +85,8 @@ if (!gotLock) {
       publish: state => {
         const active = !!state.display
         if (active) auth.lock()
+        if (wasActive && !active && catchUp) setImmediate(catchUp)
+        wasActive = active
         kiosk.observe(active, state.display?.keepAwake ?? true)
         for (const win of BrowserWindow.getAllWindows()) {
           win.webContents.setAudioMuted(!!state.display?.suppressSounds)
@@ -139,7 +144,9 @@ if (!gotLock) {
       onConflict: (title) => broadcast('push:syncConflict', { title })
     })
     const icsSync = createIcsSync({ db, deviceTz, signal: observance.signal })
+    const watches = createWatches(db, googleSync, paused, () => syncManager.wake(), () => observance.current().interval)
     const syncManager = createSyncManager({
+      watches, invalidate: () => companion.invalidateCalendars(),
       discovery: createDiscovery(db, googleAuth, googleSync, observance.signal),
       paused,
       db,
@@ -194,6 +201,10 @@ if (!gotLock) {
     channelTable = buildChannelTable(services)
     registerIpcHandlers(services, channelTable)
     openWindow()
+    catchUp = () => syncManager.wake(true)
+    powerMonitor.on('resume', catchUp)
+    watches?.listen()
+    app.on('will-quit', () => { syncManager.stop(); watches?.close() })
     syncManager.start()
     kiosk.start()
     updater.start()

@@ -1,3 +1,7 @@
+import { once } from 'node:events'
+import { request } from 'node:http'
+import { createWatches } from '../../src/main/sync/googleWatches'
+import { moveEvent } from '../../src/main/sync/googleMove'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,8 +17,8 @@ import { createSyncManager } from '../../src/main/sync/scheduler'
 import type { GoogleAuth } from '../../src/main/sync/googleAuth'
 import type { IcsSync } from '../../src/main/sync/icsSync'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), insert: vi.fn(), patch: vi.fn(), delete: vi.fn() }))
-vi.mock('@googleapis/calendar', () => ({ calendar: () => ({ events: api }) }))
+const api = vi.hoisted(() => ({ move: vi.fn(), watch: vi.fn(), list: vi.fn(), get: vi.fn(), insert: vi.fn(), patch: vi.fn(), delete: vi.fn() }))
+vi.mock('@googleapis/calendar', () => ({ calendar: () => ({ events: api, calendarList: api }) }))
 const auth = { getAuthedClient: vi.fn() } as unknown as GoogleAuth
 let dir: string
 let handle: DbHandle
@@ -436,4 +440,255 @@ it('retains a conditional delete conflict and can restore the Google version', a
   await drain()
   expect(row()).toMatchObject({ deletedAt: null, title: 'Google', dirty: false })
   expect(api.delete).toHaveBeenCalledOnce()
+})
+
+it('does not shorten the Google series if creation of its replacement fails', async () => {
+  const master = { ...original, organizer: { self: true }, recurrence: ['RRULE:FREQ=WEEKLY'] }
+  api.list.mockResolvedValue(page([master]))
+  api.get.mockImplementation(async ({ eventId }) => ({ data: eventId === master.id ? master :
+    { ...api.insert.mock.calls[0][0].requestBody, organizer: { self: true }, etag: 'new' } }))
+  await pull()
+  service.update({ id: row().id, scope: 'following', occurrenceStart: '2027-02-08T12:00:00Z', changes: { title: 'Changed' } })
+  restart()
+  api.insert.mockRejectedValue(fail(400))
+  api.patch.mockImplementation(async ({ requestBody }) => ({ data: { ...original, ...requestBody, etag: 'v2' } }))
+  await drain()
+  expect(api.patch).not.toHaveBeenCalled()
+})
+
+it('does not leave an untracked replacement after a split conflicts with Google', async () => {
+  const master = { ...original, organizer: { self: true }, recurrence: ['RRULE:FREQ=WEEKLY'] }
+  api.list.mockResolvedValue(page([master]))
+  api.get.mockImplementation(async ({ eventId }) => ({ data: eventId === master.id ? master :
+    { ...api.insert.mock.calls[0][0].requestBody, organizer: { self: true }, etag: 'new' } }))
+  await pull()
+  service.update({ id: row().id, scope: 'following', occurrenceStart: '2027-02-08T12:00:00Z', changes: { title: 'Changed' } })
+  restart()
+  api.patch.mockRejectedValue(fail(412))
+  await drain()
+  expect(api.patch).toHaveBeenCalledOnce()
+  expect(job().state).toBe('blocked')
+  expect(catalog.manage()[0].retryMessage).toContain('Both series')
+  const completed = handle.db.select().from(syncOutbox).all().filter(j => j.op === 'create' && j.state === 'done')
+  expect(completed).toHaveLength(0)
+})
+
+async function splitFixture() {
+  let master = { ...original, organizer: { self: true }, recurrence: ['RRULE:FREQ=WEEKLY'] }
+  let copy: typeof master | undefined
+  api.list.mockImplementation(async () => page([master]))
+  api.get.mockImplementation(async ({ eventId }) => {
+    if (eventId !== master.id && !copy) throw fail(404)
+    return { data: eventId === master.id ? master : copy }
+  })
+  api.insert.mockImplementation(async ({ requestBody }) => {
+    copy = { ...requestBody, organizer: { self: true }, etag: 'copy' }
+    throw fail(503)
+  })
+  api.patch.mockImplementation(async ({ requestBody }) => {
+    master = { ...master, ...requestBody, etag: 'shorter' }
+    throw fail(503)
+  })
+  await pull()
+  service.update({ id: row().id, scope: 'following', occurrenceStart: '2027-02-08T12:00:00Z', changes: { title: 'Changed' } })
+  await drain()
+  return () => { master.etag = 'modified' }
+}
+
+it('recovers both lost split responses across restarts without replay or pruning', async () => {
+  await splitFixture()
+  expect(() => handle.sqlite.exec('DELETE FROM sync_outbox')).toThrow(/Incomplete/)
+  expect(() => change()).toThrow()
+  for (const stage of ['inserting', 'shortening']) {
+    restart()
+    expect(job().reason).toBe(stage)
+    handle.sqlite.exec('UPDATE sync_outbox SET next_attempt_at=NULL')
+    await drain()
+  }
+  expect(api.insert).toHaveBeenCalledOnce()
+  expect(api.patch).toHaveBeenCalledOnce()
+  expect(handle.db.select().from(syncOutbox).all().map(j => j.state)).toEqual(['done','done'])
+})
+
+it('holds a partial split after a remote edit and never compensates by deletion', async () => {
+  const modify = await splitFixture()
+  modify()
+  handle.sqlite.exec('UPDATE sync_outbox SET next_attempt_at=NULL')
+  await drain()
+  expect(job().state).toBe('blocked')
+  const split = catalog.manage()[0].splits[0]
+  expect(() => catalog.resolve({ ...split, choice: 'local' })).toThrow()
+  catalog.resolve({ ...split, choice: 'verify' })
+  await drain()
+  expect(job().state).toBe('blocked')
+  expect(api.insert).toHaveBeenCalledOnce()
+  expect(api.patch).not.toHaveBeenCalled()
+  expect(api.delete).not.toHaveBeenCalled()
+})
+
+it.each(['enabled=0','allow_editing=0',"google_account_id='b'",'hold'])('isolates split recovery under %s', async change => {
+  await splitFixture()
+  if (change === 'hold') gate.abort()
+  else handle.sqlite.exec('UPDATE calendars SET '+change)
+  handle.sqlite.exec('UPDATE sync_outbox SET next_attempt_at=NULL')
+  await drain()
+  expect(api.patch).not.toHaveBeenCalled()
+  expect(job().state).toBe('split')
+})
+
+it('rejects complex rules and preserves moved exceptions', async () => {
+  api.list.mockResolvedValue(page([{ ...original, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=6'] },
+    { ...original, id: 'moved', recurringEventId: original.id, originalStartTime: { dateTime: '2027-02-08T12:00:00Z' } }]))
+  await pull()
+  expect(() => service.update({ id: row().id, scope: 'following', occurrenceStart: '2027-02-08T12:00:00Z', changes: { title: 'X' } })).toThrow()
+  expect(handle.db.select().from(events).all().map(r => r.deletedAt)).toEqual([null,null])
+})
+
+it('validates dedicated webhook POSTs, handles early sync, restart and overlapping renewal', async () => {
+  const wake = vi.fn()
+  const watches = createWatches(handle.db, google, paused, wake, () => null, 'https://hooks.example.invalid')!
+  const server = watches.listen(0, '127.0.0.1')
+  await once(server,'listening')
+  const port = (server.address() as { port: number }).port
+  const post = (id: string, token: string, n = 1, resource = 'rid', path = '/webhooks/google-calendar',
+    method = 'POST', host = 'hooks.example.invalid') => new Promise<number>((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, method, path, headers: {
+      Host: host, 'X-Goog-Channel-ID': id, 'X-Goog-Channel-Token': token, 'X-Goog-Resource-ID': resource,
+      'X-Goog-Message-Number': n, 'X-Goog-Resource-State': n === 1 ? 'sync' : 'exists'
+    } }, res => { res.resume(); resolve(res.statusCode!) })
+    req.on('error', reject)
+    req.end()
+  })
+  try {
+    api.watch.mockImplementation(async ({ requestBody: { id, token, expiration } }) => {
+      expect(await post(id, token)).toBe(204)
+      return { data: { id, resourceId: 'rid', expiration } }
+    })
+    const cal = calendar()
+    await watches.maintain([cal])
+    expect(api.watch).toHaveBeenCalledTimes(2)
+    const { id, token } = api.watch.mock.calls[1][0].requestBody
+    expect(watches.covered(cal)).toBe(true)
+    expect(JSON.stringify(handle.sqlite.prepare('SELECT * FROM google_watches').all())).not.toContain(token)
+    watches.ticket(cal)!()
+    watches.ticket()!()
+    expect(await post(id, 'bad')).toBe(403)
+    expect(await post('unknown', token)).toBe(403)
+    expect(await post(id, token, 2, 'wrong')).toBe(403)
+    expect(await post(id, token, 2, 'rid', '/api/rpc')).toBe(404)
+    expect(await post(id, token, 2, 'rid', undefined, 'GET')).toBe(404)
+    expect(await post(id, token, 2, 'rid', undefined, 'POST', 'wrong.invalid')).toBe(404)
+    wake.mockClear()
+    expect(await post(id, token, 2)).toBe(204)
+    expect(await post(id, token, 2)).toBe(204)
+    expect(wake).toHaveBeenCalledOnce()
+    watches.ticket(cal)!()
+    gate.abort()
+    expect(await post(id, token, 3)).toBe(204)
+    await watches.maintain([cal])
+    expect(wake).toHaveBeenCalledOnce()
+    expect(api.watch).toHaveBeenCalledTimes(2)
+    gate = new AbortController()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61000)
+    handle.sqlite.exec("UPDATE google_watches SET renew=0 WHERE target='g'")
+    await watches.maintain([cal])
+    expect(api.watch).toHaveBeenCalledTimes(3)
+    expect(watches.ticket(cal)).toBeDefined()
+    watches.ticket(cal)!()
+    await watches.maintain([cal])
+    expect(await post(id, token, 4)).toBe(403)
+    const renewed = api.watch.mock.calls[2][0].requestBody
+    handle.sqlite.exec("UPDATE calendars SET enabled=0 WHERE id='g'")
+    expect(await post(renewed.id, renewed.token, 2)).toBe(403)
+    handle.sqlite.exec("UPDATE calendars SET enabled=1 WHERE id='g'; UPDATE google_accounts SET is_primary=0")
+    expect(await post(renewed.id, renewed.token, 2)).toBe(403)
+    handle.sqlite.exec("UPDATE google_accounts SET is_primary=1 WHERE id='a'; UPDATE google_watches SET expires=1 WHERE target='g'")
+    expect(await post(renewed.id, renewed.token, 2)).toBe(403)
+    restart()
+    const restored = createWatches(handle.db, google, paused, wake, () => null, 'https://hooks.example.invalid')!
+    expect(restored.ticket(cal)).toBeUndefined()
+    expect(handle.sqlite.prepare('SELECT count(*) FROM google_watches').pluck().get()).toBe(2)
+  } finally { watches.close(); vi.restoreAllMocks() }
+})
+
+it('moves only organizer-owned events with a conditional native move', async () => {
+  await pull()
+  handle.sqlite.exec("INSERT INTO calendars(id,provider,name,google_account_id,google_calendar_id,access_role,allow_editing) VALUES('dest','google','Other','a','other','owner',1)")
+  const args = { id: row().id, destination: 'dest', confirmed: true as const }
+  api.get.mockResolvedValueOnce({data: original})
+  await expect(moveEvent(handle.db, google, paused, args)).rejects.toThrow()
+  expect(api.move).not.toHaveBeenCalled()
+  const item = { ...original, status: 'confirmed', organizer: { self: true }, eventType: 'default' }
+  const moved = { ...item, organizer: { self: true, email: 'other' }, etag: 'new' }
+  api.get.mockResolvedValueOnce({ data: item }).mockRejectedValueOnce(fail(404)).mockResolvedValueOnce({data: moved})
+  api.move.mockResolvedValue({ data: moved })
+  await moveEvent(handle.db, google, paused, args)
+  expect(row()).toMatchObject({ id: args.id, calendarId: 'dest', etag: 'new', dirty: false })
+  expect(api.move.mock.calls[0][1].headers['If-Match']).toBe('v1')
+  expect(api.delete).not.toHaveBeenCalled()
+  expect(api.insert).not.toHaveBeenCalled()
+})
+
+it('upgrades schema 6 without guessing a split relationship or replaying an ambiguous leg', () => {
+  handle.sqlite.close()
+  const file = join(dir, 'schema6.db')
+  const old = new Database(file)
+  const parts = readFileSync(new URL('../../src/main/db/migrations.ts', import.meta.url), 'utf8').split(String.fromCharCode(96))
+  for (const i of [1,3,5,7,9,11]) old.exec(parts[i])
+  old.pragma('user_version=6')
+  old.exec(`INSERT INTO sync_outbox(id,entity_id,op,payload,state,created_at)
+    VALUES('split','x','create','{"rrule":"FREQ=DAILY"}','pending','x'),('normal','y','create','{}','pending','x')`)
+  old.close()
+  handle = openDatabase(file)
+  const jobs = handle.db.select().from(syncOutbox).all()
+  expect(jobs.find(j => j.id === 'split')).toMatchObject({state:'blocked',reason:'legacy_series_review',coordination:null})
+  expect(jobs.find(j => j.id === 'normal')?.state).toBe('pending')
+  expect(handle.sqlite.pragma('integrity_check', {simple:true})).toBe('ok')
+  expect(handle.sqlite.pragma('foreign_key_check')).toEqual([])
+})
+
+it('keeps all-day split dates in Jerusalem across the spring clock change', async () => {
+  handle.sqlite.exec("UPDATE calendars SET google_zone='Asia/Jerusalem'")
+  api.list.mockResolvedValue(page([{ ...original, start: { date: '2027-03-21' }, end: { date: '2027-03-22' },
+    recurrence: ['RRULE:FREQ=WEEKLY'] }]))
+  await pull()
+  service.update({ id: row().id, scope: 'following', occurrenceStart: '2027-03-27T21:00:00Z', changes: { title: 'Changed' } })
+  const [first, second] = handle.db.select().from(events).all()
+  expect(first.rrule).toBe('FREQ=WEEKLY;UNTIL=20270327')
+  expect(Date.parse(second.startAt)).toBe(Date.parse('2027-03-27T21:00:00Z'))
+  expect(Date.parse(second.endAt)).toBe(Date.parse('2027-03-28T21:00:00Z'))
+})
+
+it('patches event color independently of assignments, attendees and conference data', async () => {
+  handle.sqlite.exec(`INSERT INTO settings(key,value) VALUES('google.eventPalette','{"2":{"foreground":"#ffffff","background":"#000000"}}')`)
+  await pull()
+  expect(() => service.update({ id: row().id, scope: 'all', changes: { googleColorId: '99' } })).toThrow()
+  service.update({ id: row().id, scope: 'all', changes: { googleColorId: '2' } })
+  restart()
+  api.patch.mockResolvedValue({ data: { ...original, colorId: '2', etag: 'v2' } })
+  await drain()
+  expect(api.patch.mock.calls[0][0]).toMatchObject({ sendUpdates: 'none' })
+  expect(api.patch.mock.calls[0][0].requestBody).toEqual({ colorId: '2' })
+  expect(row()).toMatchObject({ googleColorId: '2', dirty: false })
+})
+
+it('coalesces live wakeups, pulls a notified calendar and falls back after loss of coverage', async () => {
+  vi.useFakeTimers()
+  const acknowledge = vi.fn()
+  const watches = { ticket: vi.fn((): (() => void) | undefined => undefined), covered: vi.fn(() => true),
+    healthy: () => true, maintain: vi.fn() }
+  const sync = createSyncManager({ db: handle.db, google, outbox: worker, auth, ics: {} as IcsSync,
+    paused, broadcast: vi.fn(), watches: watches as unknown as NonNullable<Parameters<typeof createSyncManager>[0]['watches']> })
+  sync.start()
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(api.list).toHaveBeenCalledOnce()
+  watches.ticket.mockReturnValueOnce(undefined).mockReturnValueOnce(acknowledge)
+  for (let i = 0; i < 20; i++) sync.wake()
+  await vi.advanceTimersByTimeAsync(500)
+  expect(api.list).toHaveBeenCalledTimes(2)
+  expect(acknowledge).toHaveBeenCalledOnce()
+  watches.covered.mockReturnValue(false)
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(api.list).toHaveBeenCalledTimes(3)
+  sync.stop()
 })

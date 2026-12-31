@@ -232,8 +232,35 @@ export function createCompanionServer(deps: CompanionServerDeps) {
     res.end(data)
   }
 
+  const streams = new Map<ServerResponse, string>()
+  function invalidateCalendars() {
+    for (const [res, token] of streams) {
+      if (!server || !deps.tokens.verify(token) || res.writableNeedDrain) res.end()
+      else if (!deps.paused?.()) res.write('data: refresh\n\n')
+    }
+  }
+  function disconnectStreams() {
+    for (const res of streams.keys()) res.end()
+    streams.clear()
+  }
+
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     const url = req.url ?? '/'
+    if (url === '/api/calendar-updates') {
+      const ip = req.socket.remoteAddress ?? 'unknown'
+      const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]
+      if (!server || req.method !== 'GET' || deps.paused?.()) { res.writeHead(403).end(); return }
+      if (streams.size >= 32 || rateLimited(ip)) { res.writeHead(429).end(); return }
+      if (!token || !deps.tokens.verify(token)) { recordAuthFail(ip); res.writeHead(401).end(); return }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' })
+      streams.set(res, token)
+      res.write('data: refresh\n\n')
+      const timer = setInterval(() => {
+        if (!server || deps.paused?.() || !deps.tokens.verify(token) || !res.write(': keepalive\n\n')) res.end()
+      }, 25000)
+      res.once('close', () => { clearInterval(timer); streams.delete(res) })
+      return
+    }
     if (url.startsWith('/oauth/google/')) {
       if (!deps.googleOAuth || deps.paused?.()) {
         console.warn('[google-oauth] rejected reason=unavailable')
@@ -300,6 +327,7 @@ export function createCompanionServer(deps: CompanionServerDeps) {
   }
 
   function stop(): void {
+    disconnectStreams()
     deps.tokens.cancel()
     server?.close()
     server = null
@@ -342,10 +370,11 @@ export function createCompanionServer(deps: CompanionServerDeps) {
   }
 
   function unpairAll(): void {
+    disconnectStreams()
     deps.tokens.revokeAll()
   }
 
-  return { applySettings, getStatus, issueToken, unpairAll, stop, shutdown: stop }
+  return { invalidateCalendars, applySettings, getStatus, issueToken, unpairAll, stop, shutdown: stop }
 }
 
 export type CompanionServer = ReturnType<typeof createCompanionServer>

@@ -1,6 +1,6 @@
 import { collision } from '../sync/googleInstance'
 import { differences, snapshot, type Job, type Version } from '../sync/pending'
-import { activeCalendar, editable, paint, pending, readable, writable } from './calendarPolicy'
+import { activeCalendar, editable, paint, palette, pending, readable, writable } from './calendarPolicy'
 import { createSettingsService } from './settingsService'
 import { currentBinding } from './calendarBinding'
 import { and, sql, asc, eq, isNull } from 'drizzle-orm'
@@ -34,7 +34,7 @@ export function createCalendarService(db: AppDb) {
       .where(activeCalendar)
       .orderBy(asc(calendars.name))
       .all()
-      .map(toDto)
+      .map(c => c.provider === 'google' ? { ...toDto(c), zone: c.googleZone, palette: palette(db) } : toDto(c))
   }
 
   function create(input: CalendarCreateInput): CalendarDto {
@@ -52,7 +52,7 @@ export function createCalendarService(db: AppDb) {
   }
 
   function conflict(job: Job) {
-    if (job.state !== 'blocked' || job.reason !== 'concurrent_change' || !job.remote || !job.remoteId ||
+    if (job.coordination || job.state !== 'blocked' || job.reason !== 'concurrent_change' || !job.remote || !job.remoteId ||
         job.masterId || !['update','delete'].includes(job.op)) return
     const row = db.select().from(events).where(eq(events.id, job.entityId)).get()
     if (!row?.dirty || row.blockedReason !== job.reason || row.calendarId !== job.calendarId ||
@@ -63,12 +63,24 @@ export function createCalendarService(db: AppDb) {
     return { local, value, etag }
   }
 
-  function resolve(input: { id: string; revision: number; choice: 'local' | 'google' }) {
+  function resolve(input: { id: string; revision: number; choice: 'local' | 'google' | 'verify' }) {
     db.transaction(tx => {
       const job = tx.select().from(queue).where(eq(queue.id, input.id)).get()
       const c = job?.calendarId && tx.select().from(calendars).where(and(activeCalendar, eq(calendars.id, job.calendarId))).get()
       if (!job || !c || !editable(c) || c.googleAccountId !== job.accountId || c.googleCalendarId !== job.remoteCalendar ||
-          job.revision !== input.revision || !conflict(job)) throw invalid('Refresh this calendar before reviewing changes')
+          job.revision !== input.revision) throw invalid('Refresh this calendar before reviewing changes')
+      if (input.choice === 'verify') {
+        if (!job.coordination || job.state !== 'blocked' || job.op !== 'create' || !job.reason) throw invalid('No split to verify')
+        const pair = tx.select().from(queue).where(eq(queue.coordination, job.coordination)).all()
+        if (pair.length !== 2 || !pair.some(j => j.dependsOn === job.id) ||
+            pair.some(j => j.state !== 'blocked' || j.calendarId !== c.id || j.accountId !== job.accountId ||
+              j.remoteCalendar !== c.googleCalendarId)) throw invalid('Split unavailable')
+        tx.update(queue).set({ state: 'split', reason: 'verify_only', revision: job.revision + 1,
+          nextAttemptAt: null, lastError: 'Rechecking both series without writing to Google.' })
+          .where(eq(queue.coordination, job.coordination)).run()
+        return
+      }
+      if (!conflict(job)) throw invalid('Refresh this calendar before reviewing changes')
       // Re-read the remote version in the worker before applying either decision.
       tx.update(queue).set({ state: 'pending', reason: 'choose_' + input.choice, revision: job.revision + 1,
         nextAttemptAt: null, lastError: null }).where(eq(queue.id, job.id)).run()
@@ -91,7 +103,11 @@ export function createCalendarService(db: AppDb) {
       return [{ id: job.id, revision: job.revision, title: pair.local.title, deletion: job.op === 'delete',
         local: describe(pair.local), google: describe(pair.value) }]
     }) : []
-    return { review, retryMessage: jobs.find(j => j.lastError && j.state !== 'blocked')?.lastError ?? null }
+    const warning = jobs.find(j => j.coordination && j.lastError)?.lastError ??
+      (jobs.some(j => j.reason === 'legacy_series_review') ? 'Older recurring change held. Compare both series in Google before recovery.' : null)
+    const splits = editable(c) ? jobs.filter(j => j.coordination && j.op === 'create' && j.reason && j.state === 'blocked')
+      .map(j => ({ id: j.id, revision: j.revision, title: (JSON.parse(j.payload) as Version).title })) : []
+    return { splits, review, retryMessage: warning ?? jobs.find(j => j.lastError && j.state !== 'blocked')?.lastError ?? null }
   }
 
   function manage() {

@@ -1,6 +1,7 @@
+import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ChoreCreateInput, ChoreUpdateInput } from '@shared/types'
-import { rpc } from './client'
+import { getToken, rpc } from './client'
 
 /** Phone tabs get suspended constantly — focus/reconnect refetch is the real
  * freshness mechanism; the 20s interval covers a phone left on the counter. */
@@ -35,6 +36,51 @@ export function useBalances() {
 }
 
 export function useOccurrences(start: string, end: string) {
+  const client = useQueryClient()
+  useEffect(() => {
+    let controller: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+    let delay = 2000
+    async function connect() {
+      clearTimeout(timer)
+      controller?.abort()
+      const token = getToken()
+      if (!token || document.hidden || !navigator.onLine) return
+      controller = new AbortController()
+      const { signal } = controller
+      try {
+        const res = await fetch('/api/calendar-updates', { headers: { Authorization: 'Bearer ' + token },
+          signal, redirect: 'error', cache: 'no-store' })
+        if (!res.ok || !res.body || !res.headers.get('Content-Type')?.startsWith('text/event-stream')) throw Error()
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+        let buffer = ''
+        while (!signal.aborted) {
+          const { done, value } = await reader.read()
+          if (done || signal.aborted) break
+          delay = 2000
+          buffer += value
+          const frames = buffer.split('\n\n')
+          buffer = frames.pop()!
+          if (frames.includes('data: refresh')) void client.invalidateQueries({ queryKey: ['occurrences'] })
+        }
+      } catch { /* existing query polling covers Access redirects and outages */ }
+      if (!signal.aborted) {
+        timer = setTimeout(connect, delay)
+        delay = Math.min(60000, delay * 2)
+      }
+    }
+    void connect()
+    document.addEventListener('visibilitychange', connect)
+    window.addEventListener('online', connect)
+    window.addEventListener('offline', connect)
+    return () => {
+      clearTimeout(timer)
+      controller?.abort()
+      document.removeEventListener('visibilitychange', connect)
+      window.removeEventListener('online', connect)
+      window.removeEventListener('offline', connect)
+    }
+  }, [client])
   return useQuery({
     queryKey: ['occurrences', start, end],
     queryFn: () => rpc('events:getOccurrences', { start, end }),

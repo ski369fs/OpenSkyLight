@@ -72,6 +72,7 @@ export const events = sqliteTable(
   {
     id: text('id').primaryKey(),
     calendarId: text('calendar_id').notNull().references(() => calendars.id),
+    seriesSafe: integer('series_safe', { mode: 'boolean' }).notNull().default(false),
     blockedReason: text('blocked_reason'),
     googleColorId: text('google_color_id'),
     providerEventId: text('provider_event_id'),
@@ -115,6 +116,8 @@ export const eventPeople = sqliteTable(
 export const syncOutbox = sqliteTable('sync_outbox', {
   id: text('id').primaryKey(),
   entity: text('entity').notNull().default('event'),
+  coordination: text('coordination'),
+  dependsOn: text('depends_on'),
   entityId: text('entity_id').notNull(),
   op: text('op', { enum: ['create', 'update', 'delete', 'unknown'] }).notNull(),
   accountId: text('account_id'),
@@ -286,3 +289,18 @@ export const shabbatOverrides = sqliteTable('shabbat_overrides', {
   primaryKey({ columns: [t.scope, t.entry, t.boundary] }),
   foreignKey({ columns: [t.scope, t.entry], foreignColumns: [shabbatPeriods.scope, shabbatPeriods.entry] })
 ])
+
+export const watches = sqliteTable('google_watches', {
+  id: text('id').primaryKey(),
+  account: text('account').notNull(),
+  target: text('target').notNull(),
+  binding: text('binding').notNull(),
+  digest: text('digest').notNull(),
+  resource: text('resource'),
+  expires: integer('expires').notNull(),
+  registered: integer('registered', { mode: 'boolean' }).notNull(),
+  confirmed: integer('confirmed', { mode: 'boolean' }).notNull(),
+  pending: integer('pending', { mode: 'boolean' }).notNull(),
+  sequence: text('sequence').notNull(),
+  renew: integer('renew').notNull()
+})

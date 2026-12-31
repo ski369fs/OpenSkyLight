@@ -238,7 +238,7 @@ function SyncStatusRow() {
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-paper-deep/50 px-4 py-3">
       <span className={`h-3.5 w-3.5 rounded-full ${dot}`} />
-      <span className="min-w-0 flex-1 truncate text-base font-bold text-ink-soft">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-base font-bold text-ink-soft">{label} · {status.live ? 'Live updates' : '60s polling'}</span>
       <button
         type="button"
         onClick={() => syncNow.mutate(undefined)}

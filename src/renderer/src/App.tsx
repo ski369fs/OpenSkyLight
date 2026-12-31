@@ -56,6 +56,11 @@ export default function App() {
 
 function Dashboard() {
   usePushInvalidation()
+  useEffect(() => {
+    const online = () => { void ipcInvoke('sync:now', undefined).catch(() => {}) }
+    window.addEventListener('online', online)
+    return () => window.removeEventListener('online', online)
+  }, [])
   useTheme()
   const view = useUi((s) => s.view)
   const { data: settings } = useSettings()

@@ -72,7 +72,9 @@ export function useEventMutations() {
   const remove = useInvalidatingMutation((input: EventDeleteInput) => ipcInvoke('events:delete', input), [
     ['occurrences']
   ])
-  return { create, update, remove }
+  const move = useInvalidatingMutation((input: { id: string; destination: string }) =>
+    ipcInvoke('events:move', { ...input, confirmed: true }), [['occurrences']])
+  return { create, update, remove, move }
 }
 
 export function usePeopleMutations() {

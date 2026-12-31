@@ -2,7 +2,7 @@ import { enqueue, snapshot, version } from '../sync/pending'
 import { activeCalendar, editable, paint, palette } from './calendarPolicy'
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import type { AppDb } from '../db/client'
-import { calendars, eventPeople, events } from '../db/schema'
+import { calendars, eventPeople, events, syncOutbox } from '../db/schema'
 import { uuidv7 } from '@shared/uuid'
 import { fromIso, isoUtc } from '@shared/dates'
 import { buildRRuleString, parseRRuleString, withUntilInstant, withoutEndCap } from '@shared/recurrence/build'
@@ -80,6 +80,10 @@ export function createEventService(db: AppDb) {
   function assertWritable(row: EventRow): void {
     const cal = getCalendarOrThrow(row.calendarId)
     if (!editable(cal)) throw invalid('This calendar is read-only')
+    if (cal.provider === 'google' && db.select().from(syncOutbox).where(inArray(syncOutbox.entityId,
+        [row.id, row.recurringEventId ?? row.id])).all().some(j => j.coordination && j.state !== 'done')) {
+      throw invalid('Wait for the calendar change to finish or review it in Calendar Management')
+    }
     if (db.select().from(events).where(eq(events.recurringEventId, row.id)).all().some(e => e.blockedReason)) {
       throw invalid('This series has a preserved change awaiting review')
     }
@@ -124,8 +128,25 @@ export function createEventService(db: AppDb) {
     return { startAt: isoUtc(start), endAt: isoUtc(end) }
   }
 
+  function canSplit(row: EventRow) {
+    return !!(row.rrule && row.seriesSafe && row.etag && row.providerEventId && !row.dirty && !row.rdates && !row.exdates &&
+      !db.select().from(events).where(eq(events.recurringEventId, row.id)).get())
+  }
+
+  function checkColor(id: string, color?: string | null) {
+    if (color !== undefined && (getCalendarOrThrow(id).provider !== 'google' ||
+      (color !== null && !Object.hasOwn(palette(db), color)))) throw invalid('Invalid Google event color')
+  }
+
+  function cap(row: EventRow, at: string) {
+    return row.allDay && getCalendarOrThrow(row.calendarId).provider === 'google'
+      ? row.rrule + ';UNTIL=' + fromIso(at).setZone(row.tz).minus({ days: 1 }).toFormat('yyyyMMdd')
+      : withUntilInstant(row.rrule!, at)
+  }
+
   function fieldPatch(changes: EventPatch): Partial<typeof events.$inferInsert> {
     const patch: Partial<typeof events.$inferInsert> = {}
+    if (changes.googleColorId !== undefined) patch.googleColorId = changes.googleColorId
     if (changes.title !== undefined) patch.title = changes.title
     if (changes.description !== undefined) patch.description = changes.description
     if (changes.location !== undefined) patch.location = changes.location
@@ -137,6 +158,10 @@ export function createEventService(db: AppDb) {
   function toDto(row: EventRow, personIds: string[]): EventDto {
     const cal = getCalendarOrThrow(row.calendarId)
     return {
+      pending: cal.provider === 'google' && row.dirty,
+      canSplit: cal.provider !== 'google' || canSplit(row),
+      canMove: cal.provider === 'google' && !row.dirty && !row.rrule && !row.recurringEventId && !!row.providerEventId && !!row.etag,
+      googleColorId: row.googleColorId,
       id: row.id,
       calendarId: row.calendarId,
       title: row.title,
@@ -264,6 +289,10 @@ export function createEventService(db: AppDb) {
   function create(input: EventCreateInput): EventDto {
     const cal = getCalendarOrThrow(input.calendarId)
     if (!editable(cal)) throw invalid('This calendar is read-only')
+    checkColor(cal.id, input.googleColorId)
+    if (cal.provider === 'google' && input.allDay && cal.googleZone && input.tz !== cal.googleZone) {
+      throw invalid('Use the calendar timezone for all-day events')
+    }
     const { startAt, endAt } = normalizeCreateTimes(input)
     const id = uuidv7()
     const ts = now()
@@ -272,6 +301,7 @@ export function createEventService(db: AppDb) {
         .values({
           id,
           calendarId: input.calendarId,
+          googleColorId: input.googleColorId,
           title: input.title,
           description: input.description ?? null,
           location: input.location ?? null,
@@ -279,7 +309,9 @@ export function createEventService(db: AppDb) {
           endAt,
           tz: input.tz,
           allDay: input.allDay,
-          rrule: input.recurrence ? buildRRuleString(input.recurrence, input.tz) : null,
+          rrule: input.recurrence ? (input.allDay && cal.provider === 'google' && input.recurrence.untilDate
+            ? buildRRuleString(input.recurrence, input.tz).replace(/UNTIL=.*/, 'UNTIL=' + input.recurrence.untilDate.replaceAll('-', ''))
+            : buildRRuleString(input.recurrence, input.tz)) : null,
           status: 'confirmed',
           dirty: true,
           createdAt: ts,
@@ -323,6 +355,20 @@ export function createEventService(db: AppDb) {
         if (durMs <= 0 && !(changes.allDay ?? row.allDay)) throw invalid('End must be after start')
         patch.startAt = isoUtc(newStart)
         patch.endAt = isoUtc(newStart.plus({ milliseconds: Math.max(durMs, 1) }))
+        if (row.rrule && occurrenceStart && getCalendarOrThrow(row.calendarId).provider === 'google') {
+          const zone = row.tz
+          const local = fromIso(changes.start).setZone(zone)
+          const first = fromIso(row.startAt).setZone(zone)
+          if (local.toISODate() !== fromIso(ref).setZone(zone).toISODate() || (changes.allDay ?? row.allDay) !== row.allDay) {
+            throw invalid('Change the series day or type in Google Calendar')
+          }
+          const start = first.set({ hour: local.hour, minute: local.minute, second: local.second })
+          if (start.hour !== local.hour || start.getPossibleOffsets().length !== 1) throw invalid('Ambiguous start time')
+          patch.startAt = isoUtc(start)
+          patch.endAt = isoUtc(row.allDay && changes.end
+            ? start.plus({ days: Math.round(fromIso(changes.end).setZone(zone).diff(local, 'days').days) })
+            : start.plus({ milliseconds: durMs }))
+        }
       } else if (changes.end !== undefined) {
         Object.assign(patch, timesPatch(row, changes, changes.allDay ?? row.allDay))
       }
@@ -358,7 +404,10 @@ export function createEventService(db: AppDb) {
         )
         .all()
       if (existing) {
+        if (existing.blockedReason || existing.status === 'cancelled') throw invalid('Occurrence unavailable')
+        const before = snapshot(db, existing)
         applyDirect(tx, existing, changes)
+        enqueue(db, existing.id, deleting ? 'delete' : 'update', before)
         return
       }
       const base = occurrenceTimes(asMasterLike(master), occStart)
@@ -373,6 +422,7 @@ export function createEventService(db: AppDb) {
         .values({
           id,
           calendarId: master.calendarId,
+          googleColorId: changes.googleColorId === undefined ? master.googleColorId : changes.googleColorId,
           title: changes.title ?? master.title,
           description: changes.description !== undefined ? changes.description : master.description,
           location: changes.location !== undefined ? changes.location : master.location,
@@ -398,19 +448,19 @@ export function createEventService(db: AppDb) {
   }
 
   /** scope 'following': cap the old series before the occurrence and start a new series there. */
-  function splitSeries(master: EventRow, occurrenceStartIso: string, changes: EventPatch): void {
+  function splitSeries(master: EventRow, occurrenceStartIso: string, changes: EventPatch) {
     const occStart = norm(occurrenceStartIso)
     if (occStart === master.startAt) {
       applyToMaster(master, changes, occurrenceStartIso)
       return
     }
-    db.transaction((tx) => {
+    return db.transaction((tx) => {
       const ts = now()
       // 1. Cap the old series
       const oldExdates = (parseArr(master.exdates) ?? []).filter((d) => d < occStart)
       tx.update(events)
         .set({
-          rrule: withUntilInstant(master.rrule!, occStart),
+          rrule: cap(master, occStart),
           exdates: oldExdates.length > 0 ? JSON.stringify(oldExdates) : null,
           updatedAt: ts,
           dirty: true
@@ -447,6 +497,7 @@ export function createEventService(db: AppDb) {
         .values({
           id,
           calendarId: master.calendarId,
+          googleColorId: changes.googleColorId === undefined ? master.googleColorId : changes.googleColorId,
           title: changes.title ?? master.title,
           description: changes.description !== undefined ? changes.description : master.description,
           location: changes.location !== undefined ? changes.location : master.location,
@@ -464,10 +515,11 @@ export function createEventService(db: AppDb) {
       const masterPeople = peopleFor([master.id]).get(master.id) ?? []
       setPeople(tx, id, changes.personIds ?? masterPeople)
       enqueue(db, id, 'create', null)
+      return id
     })
   }
 
-  function update(input: EventUpdateInput): void {
+  function update(input: EventUpdateInput) {
     const row = getRow(input.id)
     assertWritable(row)
 
@@ -483,7 +535,7 @@ export function createEventService(db: AppDb) {
     }
     if (!input.occurrenceStart) throw invalid('occurrenceStart is required for this/following edits')
     if (input.scope === 'this') upsertException(row, input.occurrenceStart, input.changes)
-    else splitSeries(row, input.occurrenceStart, input.changes)
+    else return splitSeries(row, input.occurrenceStart, input.changes)
   }
 
   function remove(input: EventDeleteInput): void {
@@ -572,7 +624,7 @@ export function createEventService(db: AppDb) {
       const exdates = (parseArr(row.exdates) ?? []).filter((d) => d < occStart)
       tx.update(events)
         .set({
-          rrule: withUntilInstant(row.rrule!, occStart),
+          rrule: cap(row, occStart),
           exdates: exdates.length > 0 ? JSON.stringify(exdates) : null,
           updatedAt: ts,
           dirty: true
@@ -604,9 +656,39 @@ export function createEventService(db: AppDb) {
         db.select().from(events).where(and(eq(events.recurringEventId, row.id), eq(events.dirty, true))).get()) {
         throw invalid('Sync pending occurrences before changing the series')
       }
-      if ('changes' in input) update(input)
-      else remove(input)
+      const google = getCalendarOrThrow(row.calendarId).provider === 'google'
+      const changes = 'changes' in input ? input.changes : undefined
+      checkColor(row.calendarId, changes?.googleColorId)
+      if (google && row.rrule && !single && !deleting) {
+        if (changes?.recurrence !== undefined) throw invalid('Change the repeating pattern in Google Calendar to preserve exceptions')
+        if (input.scope === 'following' || changes?.start || changes?.end || changes?.tz || changes?.allDay !== undefined) {
+          if (!canSplit(row)) throw invalid('Series has exceptions, pending edits or a protected rule. Edit in Google Calendar.')
+        }
+      }
+      if (google && row.rrule && input.scope === 'following' && changes) {
+        const at = fromIso(input.occurrenceStart!).setZone(row.tz)
+        const newAt = changes.start ? fromIso(changes.start).setZone(row.tz) : at
+        if (at.toISODate() !== newAt.toISODate() || (changes.tz && changes.tz !== row.tz) ||
+            (changes.allDay !== undefined && changes.allDay !== row.allDay)) {
+          throw invalid('Change the time on the same day or edit this occurrence only')
+        }
+      }
+      if (google && row.rrule && input.scope === 'following') {
+        const at = fromIso(input.occurrenceStart!)
+        if (!canSplit(row) || !expandOccurrences(asMasterLike(row), [], isoUtc(at), isoUtc(at.plus({ seconds: 1 })))
+          .some(o => o.occurrenceStart === isoUtc(at))) throw invalid('Cannot safely split this series')
+      }
+      const tail = 'changes' in input ? update(input) : remove(input)
       if (!single) enqueue(db, row.id, deleting ? 'delete' : 'update', before)
+      if (google && tail) {
+        const jobs = db.select().from(syncOutbox).where(inArray(syncOutbox.entityId, [row.id, tail])).all().filter(j => j.state !== 'done')
+        const create = jobs.find(j => j.entityId === tail && j.op === 'create')
+        const shorten = jobs.find(j => j.entityId === row.id && j.op === 'update')
+        if (!create || !shorten || jobs.length !== 2) throw invalid('Cannot coordinate this split')
+        const coordination = uuidv7()
+        for (const job of jobs) db.update(syncOutbox).set({ coordination, state: 'split',
+          dependsOn: job === shorten ? create.id : null }).where(eq(syncOutbox.id, job.id)).run()
+      }
     })
   }
   return { getOccurrences, getEvent, create,

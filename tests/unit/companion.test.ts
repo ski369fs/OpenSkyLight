@@ -272,6 +272,26 @@ describe('companionServer', () => {
     return { base: `http://127.0.0.1:${port}`, token }
   }
 
+  it('streams only refresh signals to paired clients and disconnects revoked devices', async () => {
+    let paused = false
+    const { base, token } = await boot(undefined, () => paused)
+    const url = base + '/api/calendar-updates'
+    const connect = () => fetch(url, { headers: { Authorization: 'Bearer ' + token } })
+    expect((await fetch(url)).status).toBe(401)
+    const reader = (await connect()).body!.getReader()
+    const next = async () => new TextDecoder().decode((await reader.read()).value)
+    expect(await next()).toBe('data: refresh\n\n')
+    paused = true
+    server!.invalidateCalendars()
+    expect((await connect()).status).toBe(403)
+    paused = false
+    server!.invalidateCalendars()
+    expect(await next()).toBe('data: refresh\n\n')
+    server!.unpairAll()
+    expect((await reader.read()).done).toBe(true)
+    expect((await connect()).status).toBe(401)
+  })
+
   it('rejects non-JSON, oversized and paused pairing requests without consuming an invitation', async () => {
     let paused = true
     const { base } = await boot(undefined, () => paused)

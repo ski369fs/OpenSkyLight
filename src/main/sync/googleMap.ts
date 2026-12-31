@@ -12,7 +12,26 @@ export interface GTime {
   timeZone?: string | null
 }
 
+export function simpleSeries(item: GEventItem) {
+  return item.recurrence?.length === 1 &&
+    /^RRULE:FREQ=(DAILY|WEEKLY)(;INTERVAL=1)?(;BYDAY=(MO|TU|WE|TH|FR|SA|SU))?$/.test(item.recurrence[0]) &&
+    (!item.start?.timeZone || !item.end?.timeZone || item.start.timeZone === item.end.timeZone) &&
+    (!item.eventType || item.eventType === 'default') && !item.attendees?.length &&
+    !item.conferenceData && !item.attachments?.length && !item.extendedProperties?.shared &&
+    !Object.keys(item.extendedProperties?.private ?? {}).some(k => !['osl_people','osl_operation'].includes(k)) &&
+    (!item.reminders || item.reminders.useDefault === true) && !item.locked &&
+    (!item.visibility || item.visibility === 'default') && (!item.transparency || item.transparency === 'opaque')
+}
+
 export interface GEventItem {
+  eventType?: string | null
+  attendees?: unknown[] | null
+  conferenceData?: unknown
+  attachments?: unknown[] | null
+  reminders?: { useDefault?: boolean | null } | null
+  locked?: boolean | null
+  visibility?: string | null
+  transparency?: string | null
   colorId?: string | null
   id?: string | null
   status?: string | null
@@ -27,7 +46,7 @@ export interface GEventItem {
   recurringEventId?: string | null
   originalStartTime?: GTime | null
   updated?: string | null
-  extendedProperties?: { private?: Record<string, string> | null } | null
+  extendedProperties?: { shared?: unknown; private?: Record<string, string> | null } | null
 }
 
 export function gTimeToInstant(t: GTime, fallbackTz: string): { iso: string; allDay: boolean; tz: string } {
@@ -82,6 +101,7 @@ export function parseGoogleRecurrence(
 }
 
 export interface MappedEvent {
+  seriesSafe: boolean
   colorId: string | null
   providerEventId: string
   etag: string | null
@@ -118,6 +138,7 @@ export function gItemToMapped(item: GEventItem, deviceTz: string): MappedEvent |
   const originalStart = item.originalStartTime ? gTimeToInstant(item.originalStartTime, deviceTz).iso : null
 
   return {
+    seriesSafe: simpleSeries(item),
     colorId: item.colorId ?? null,
     providerEventId: item.id,
     etag: item.etag ?? null,

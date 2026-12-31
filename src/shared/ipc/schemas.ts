@@ -41,6 +41,7 @@ export const recurrenceSchema = z.object({
 })
 
 export const eventCreateSchema = z.object({
+  googleColorId: z.string().regex(/^[0-9]{1,3}$/).nullish(),
   calendarId: id,
   title: z.string().trim().min(1).max(200),
   description: z.string().max(2000).nullish(),
@@ -54,6 +55,7 @@ export const eventCreateSchema = z.object({
 })
 
 export const eventPatchSchema = z.object({
+  googleColorId: z.string().regex(/^[0-9]{1,3}$/).nullish(),
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   location: z.string().max(300).nullable().optional(),

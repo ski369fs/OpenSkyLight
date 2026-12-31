@@ -332,6 +332,33 @@ const MIGRATIONS: string[] = [
     UPDATE sync_outbox SET state='blocked',reason=NEW.blocked_reason WHERE entity='event'
       AND entity_id=NEW.id AND state NOT IN ('done','blocked','uncertain');
   END;
+  `,
+  // 007 — Grouped outbox writes and disposable watch metadata.
+  `
+  ALTER TABLE sync_outbox ADD COLUMN coordination TEXT;
+  ALTER TABLE sync_outbox ADD COLUMN depends_on TEXT;
+  ALTER TABLE events ADD COLUMN series_safe INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX coordinated_jobs ON sync_outbox(coordination);
+  CREATE TRIGGER protect_incomplete BEFORE DELETE ON sync_outbox
+    WHEN OLD.coordination IS NOT NULL AND EXISTS (
+      SELECT 1 FROM sync_outbox WHERE coordination=OLD.coordination AND state!='done')
+    BEGIN SELECT RAISE(ABORT,'Incomplete coordinated operation'); END;
+  -- No pairing guesses. Hold only unresolved recurring inserts and structural
+  -- series edits where a replacement or a cap could have been submitted.
+  UPDATE sync_outbox SET state='blocked',reason='legacy_series_review'
+    WHERE entity='event' AND state IN ('pending','uncertain') AND
+    CASE WHEN json_valid(payload) THEN
+      (op='create' AND json_extract(payload,'$.rrule') IS NOT NULL) OR
+      (op='update' AND CASE WHEN json_valid(baseline) THEN
+        json_extract(baseline,'$.rrule') IS NOT NULL AND
+        json_extract(payload,'$.rrule') IS NOT json_extract(baseline,'$.rrule') END)
+    END;
+  CREATE TABLE google_watches (
+    id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, target TEXT NOT NULL,
+    binding TEXT NOT NULL, digest TEXT NOT NULL, resource TEXT, expires INTEGER NOT NULL,
+    registered INTEGER NOT NULL, confirmed INTEGER NOT NULL, pending INTEGER NOT NULL,
+    sequence TEXT NOT NULL, renew INTEGER NOT NULL
+  );
   `
 ]
 

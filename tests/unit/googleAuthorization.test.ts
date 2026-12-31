@@ -344,10 +344,11 @@ function pipeline(signal: () => AbortSignal, delay?: string) {
       const bearer = new Headers(init?.headers).get('authorization')
       used.push(bearer === 'Bearer synthetic-b' ? 'B' : bearer === 'Bearer synthetic-a' ? 'A' : 'unexpected')
       if (action === 'GET') return Response.json({ items: [], nextSyncToken: 'next' })
+      expect(new URL(String(url)).searchParams.get('sendUpdates')).toBe('none')
       if (action === 'DELETE') return new Response(null, { status: 204 })
       const body = JSON.parse(String(init?.body))
       return Response.json({ start: { dateTime: '2026-12-25T08:00:00Z' }, end: { dateTime: '2026-12-25T09:00:00Z' },
-        ...body, id: action === 'PATCH' ? String(url).split('/').at(-1) : body.id, etag: 'updated' })
+        ...body, id: action === 'PATCH' ? new URL(String(url)).pathname.split('/').at(-1) : body.id, etag: 'updated' })
     }
     return client
   } }
@@ -568,7 +569,7 @@ it.each([false, true])('preserves schema 3 household, remote bindings and outbox
   copyFileSync(join(dir, 'synthetic.db'), backup)
   for (let i = 0; i < 2; i++) {
     boot()
-    verifyDatabase(6)
+    verifyDatabase(7)
     expect(snapshot(db.sqlite)).toEqual(before)
     expect(db.sqlite.prepare('SELECT id FROM google_accounts WHERE is_primary=1').pluck().all()).toEqual(multiple ? [] : ['owner'])
     if (i === 0) db.sqlite.close()
@@ -635,7 +636,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     expect(p.calls).toEqual([])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(expected)
-    verifyDatabase(6)
+    verifyDatabase(7)
     db.sqlite.close()
     if (scenario === 'tampered') copyFileSync(backup, restored)
     boot('restored.db')
@@ -648,7 +649,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     expect(p.calls).toEqual([owner + ':refresh', owner + ':GET'])
     expect(pending()).toEqual(['pending'])
     expect(encrypted()).toEqual(original)
-    verifyDatabase(6)
+    verifyDatabase(7)
     if (!i) {
       db.sqlite.close()
       boot('restored.db')

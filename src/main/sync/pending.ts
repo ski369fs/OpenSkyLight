@@ -7,12 +7,12 @@ import { rowToGResource } from './googleMap'
 
 export type Job = typeof queue.$inferSelect
 export type Row = typeof events.$inferSelect
-type Snapshot = Pick<Row, 'title' | 'description' | 'location' | 'startAt' | 'endAt' | 'allDay' | 'tz' | 'rrule' | 'rdates' | 'exdates'>
+type Snapshot = { googleColorId?: string | null; colorId?: string | null } & Pick<Row, 'title' | 'description' | 'location' | 'startAt' | 'endAt' | 'allDay' | 'tz' | 'rrule' | 'rdates' | 'exdates'>
 export type Version = Snapshot & { personIds: string[] }
 
 export function version(row: Snapshot, ids: string[]): Version {
   const { title, description, location, startAt, endAt, allDay, tz, rrule, rdates, exdates } = row
-  return { title, description, location, startAt, endAt, allDay, tz, rrule, rdates, exdates, personIds: [...ids].sort() }
+  return { googleColorId: row.googleColorId ?? row.colorId ?? null, title, description, location, startAt, endAt, allDay, tz, rrule, rdates, exdates, personIds: [...ids].sort() }
 }
 
 export function snapshot(db: AppDb, row: Row) {
@@ -21,13 +21,13 @@ export function snapshot(db: AppDb, row: Row) {
 
 // Dates, zones and recurrence form one unit. Never combine incompatible time edits.
 const groups = {
-  title: ['title'], description: ['description'], location: ['location'], assignments: ['personIds'],
+  color: ['googleColorId'], title: ['title'], description: ['description'], location: ['location'], assignments: ['personIds'],
   time: ['startAt', 'endAt', 'allDay', 'tz', 'rrule', 'rdates', 'exdates']
 } as const
 export type Field = keyof typeof groups
 export function differences(a: Version | null, b: Version) {
   return (Object.keys(groups) as Field[]).filter(key =>
-    !a || groups[key].some(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])))
+    !a || groups[key].some(k => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)))
 }
 
 export function merge(local: Version, remote: Version, fields: Field[]) {
@@ -47,6 +47,7 @@ export function patch(local: Version, fields: Field[], base: Version, instance: 
         body.recurrence = full.recurrence
       }
     } else if (f === 'assignments') body.extendedProperties = full.extendedProperties
+    else if (f === 'color') body.colorId = local.googleColorId
     else if (f === 'title') body.summary = local.title
     else body[f] = local[f]
   }
@@ -71,7 +72,7 @@ export function enqueue(db: AppDb, id: string, action: 'create' | 'update' | 'de
   if (cal.provider !== 'google') return
   const jobs = db.select().from(queue).where(and(eq(queue.entityId, id), eq(queue.entity, 'event'), ne(queue.state, 'done'))).all()
   const old = jobs[0]
-  if (old && (jobs.length !== 1 || old.state !== 'pending' || old.accountId !== cal.googleAccountId ||
+  if (old && (old.coordination || jobs.length !== 1 || old.state !== 'pending' || old.accountId !== cal.googleAccountId ||
     old.remoteCalendar !== cal.googleCalendarId || old.calendarId !== cal.id || old.masterId !== row.recurringEventId ||
     old.originalStart !== row.originalStartAt || old.op === 'unknown')) throw invalid('Wait for synchronization or review this change')
   if (old?.op === 'create' && action === 'delete') {

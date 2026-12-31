@@ -42,6 +42,6 @@ d "${run[@]}" -v "$keys:/fixture-keys" --entrypoint node "$id" -e '
 d "${run[@]}" -v "$keys:/fixture-keys:ro" \
     -e FH_DISPOSABLE_KEYS=1 --entrypoint /bin/sh "$id" -ec '
     cd /app
-    exec node scripts/run-vitest.mjs run tests/unit/googleAuthorization.test.ts tests/unit/calendarManagement.test.ts tests/unit/googleReliability.test.ts --reporter=verbose --testTimeout=30000
+    exec node scripts/run-vitest.mjs run tests/unit/googleAuthorization.test.ts tests/unit/calendarManagement.test.ts tests/unit/googleReliability.test.ts tests/unit/companion.test.ts --reporter=verbose --testTimeout=30000
 '
-echo 'Calendar reliability, management, synthetic migration, restoration, restrictions and account isolation passed.'
+echo 'Calendar splits, moves, watches, companion streaming, reliability, management, synthetic migration, restoration, restrictions and account isolation passed.'
