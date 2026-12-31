@@ -25,6 +25,8 @@ try {
   assert.ok((await ipc('auth:setPin', { pin: '7654' })).ok)
   await page.getByLabel('Settings').click()
   await page.getByRole('button', { name: 'Calendars', exact: true }).click()
+  await page.getByText('Google sign-ins use the configured encryption key (AES-256-GCM).').waitFor()
+  assert.equal(await page.getByText(/New Google sign-ins require secure storage/).count(), 0)
   await page.getByPlaceholder('OAuth client ID').fill(credentials.clientId)
   await page.getByPlaceholder('OAuth client secret').fill(credentials.clientSecret)
   await page.getByRole('button', { name: 'Connect Google account' }).click()

@@ -2,7 +2,9 @@
 # Run only against the matching candidate image. No host data or published ports.
 set -euo pipefail
 base=$(git rev-parse --verify HEAD)
-image="openskylight:family-v1.5.0-rc-${base:0:12}"
+family=$(git show "$base:package.json" | sed -n 's/^  "familyVersion": "\([^"]*\)",*$/\1/p')
+[[ $family =~ ^family-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+image="openskylight:$family-rc-${base:0:12}"
 suite=tests/unit/googleAuthorization.test.ts
 fail() { echo "$*" >&2; exit 1; }
 [[ -z $(git rev-parse --show-prefix) && -f $suite ]] || fail 'Run from the test checkout root'

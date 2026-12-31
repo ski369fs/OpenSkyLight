@@ -1,5 +1,13 @@
 # Family changelog
 
+## family-v1.6.0 — Kitchen release candidate
+
+- Connect one Google account from the dashboard, approve the identity and select calendars. Manage synchronization, visibility, editing, colors and the default destination independently.
+- Edit kitchen events and supported repeating series. Pending changes survive restart. Incomplete splits remain protected and can require review in Calendar Management.
+- Receive Google changes through validated push notifications with polling fallback. Paired phones receive refresh signals without private event contents.
+- Distinguish Google key-file encryption, OS secure storage and unavailable storage. Camera and legacy credential warnings remain independent.
+- Schema 7 requires a verified backup and restoration rehearsal. Existing household events stay local. Advanced phone editing and migration of existing local calendars remain deferred.
+
 ## family-v1.5.0 — Deployed
 
 The owner confirmed production recipe sharing and scaling, responsive typing and preserved events, tasks and settings. Stuck keys appear resolved.

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { enqueue, snapshot } from '../../src/main/sync/pending'
 import { events as eventRows } from '../../src/main/db/schema'
 import { createHash, randomBytes } from 'node:crypto'
@@ -279,6 +280,34 @@ function legacyDatabase() {
   old.pragma('user_version = 3')
   return old
 }
+
+it('rehearses a cold upgrade and restore without changing or printing the original profile', () => {
+  const old = legacyDatabase()
+  old.exec(`
+    INSERT INTO settings VALUES('companion.tokens.v1','private-pairing-fixture');
+    INSERT INTO people(id,name,color,created_at) VALUES('p','private-person-fixture','#abcdef','x');
+    INSERT INTO calendars(id,name) VALUES('c','Home');
+    INSERT INTO events(id,calendar_id,title,start_at,end_at,tz,created_at,updated_at)
+      VALUES('e','c','private-event-fixture','x','y','UTC','x','x');
+    INSERT INTO event_people VALUES('e','p');
+    INSERT INTO chores(id,title,created_at) VALUES('task','Household','x');
+    INSERT INTO recipes(id,title,created_at) VALUES('recipe','Dinner','x');
+    INSERT INTO meal_slots(id,date,slot,recipe_id) VALUES('meal','2026-12-31','dinner','recipe');
+    INSERT INTO sync_outbox(id,entity_id,op,payload,created_at) VALUES('job','e','update','{}','x');
+  `)
+  old.close()
+  const path = join(dir, 'openskylight.db')
+  copyFileSync(join(dir, 'synthetic.db'), path)
+  const before = createHash('sha256').update(readFileSync(path)).digest('hex')
+  for (const mode of ['check', 'migrate', 'restore']) {
+    const result = spawnSync(process.execPath, ['--experimental-strip-types', 'docker/kitchen-rehearsal.mjs', mode, dir],
+      { encoding: 'utf8', env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir } })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('PASS ' + mode)
+    expect(result.stdout + result.stderr).not.toContain('private-')
+    expect(createHash('sha256').update(readFileSync(path)).digest('hex')).toBe(before)
+  }
+})
 
 it('migrates schema 3, preserving a legacy binding, selection and dirty pending edits across disconnect', async () => {
   const old = legacyDatabase()
@@ -608,6 +637,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
     auth = createGoogleAuth(db.db, createSettingsService(db.db), () => controller.signal)
   }
   useKey('key')
+  expect(auth.status().storage).toBe('key')
   const owner = await signIn()
   bind('a', owner)
   queue('pending', 'PATCH')
@@ -630,7 +660,12 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
   const expected = encrypted()
   if (scenario !== 'correct') {
     useKey(scenario === 'tampered' ? 'key' : scenario)
-    if (scenario !== 'tampered') expect(auth.status().configured).toBe(false)
+    if (scenario !== 'tampered') {
+      expect(auth.status().configured).toBe(false)
+      expect(auth.status().storage).toBe('unavailable')
+      expect(auth.status().notice).toBeTruthy()
+      expect(JSON.stringify(auth.status())).not.toContain(key(scenario))
+    }
     expect(() => auth.getAuthedClient(owner)).toThrow()
     const p = pipeline(() => controller.signal)
     await p.tick()
@@ -644,6 +679,7 @@ it.each(keyCases)('restores an independent backup with %s key or envelope and re
   }
   for (let i = 0; i < 2; i++) {
     useKey('key')
+    expect(auth.status().storage).toBe('key')
     expect(auth.status().accounts[0].id).toBe(owner)
     const p = pipeline(() => controller.signal)
     await p.google.api(owner).calendarList.list({ showHidden: true })

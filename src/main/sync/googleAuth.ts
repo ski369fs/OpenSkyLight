@@ -45,17 +45,19 @@ export function createGoogleAuth(db: AppDb, settings: SettingsService,
     const accounts = active ? [{ id: active.id, email: active.email, error: active.lastRefreshError }] : []
     let notice: string | null = null
     let configured = false
+    let storage: 'key' | 'system' | 'unavailable' = 'unavailable'
     try {
       googleOrigin(origin)
-      vault.check()
+      const backend = vault.check()
       configured = !!getCredentials()
+      storage = backend
       if (!active && db.select({ id: googleAccounts.id }).from(googleAccounts).get()) {
         notice = 'Previous calendars are paused. Sign in with the account you want to use.'
       }
     } catch (err) {
       notice = err instanceof AppError ? err.message : lost
     }
-    return { accounts, notice, configured, web: origin !== undefined }
+    return { accounts, notice, configured, storage, web: origin !== undefined }
   }
 
   function cancel() {

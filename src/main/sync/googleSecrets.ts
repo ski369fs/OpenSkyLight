@@ -23,7 +23,7 @@ export function googleVault(keyPath = process.env.OSL_GOOGLE_KEY_FILE, web = !!p
   }
 
   function check() {
-    try { key() } catch {
+    try { return key() ? 'key' as const : 'system' as const } catch {
       throw new AppError('STORAGE', 'Secure Google storage unavailable. Check the key file or system keyring.')
     }
   }

@@ -256,7 +256,7 @@ function PlaintextSecretsNotice() {
   if (!info?.plaintextSecrets) return null
   return (
     <p className="rounded-2xl border-2 border-ember-soft bg-paper-deep/50 px-4 py-3 text-sm font-bold text-ember-deep">
-      No system keyring found. Camera passwords and older Google credentials may be unprotected. New Google sign-ins require secure storage.
+      System keyring unavailable. Camera passwords and legacy secrets may be unprotected.
     </p>
   )
 }
@@ -271,6 +271,10 @@ function GoogleSection() {
     <div>
       <FieldLabel>Google Calendar</FieldLabel>
       <div className="flex flex-col gap-3">
+        {status.storage !== 'unavailable' && <p className="text-sm font-semibold text-ink-soft">
+          {status.storage === 'key' ? 'Google sign-ins use the configured encryption key (AES-256-GCM).'
+            : 'Google sign-ins use secure storage provided by the operating system.'}
+        </p>}
         {status.notice && <p className="text-base font-bold text-ember-deep">{status.notice}</p>}
         <GoogleConnection web={status.web} configured={status.configured} current={status.accounts[0]?.email} />
           {status.accounts.map((account) => (

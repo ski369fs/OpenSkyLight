@@ -1,14 +1,14 @@
 import { safeStorage } from 'electron'
 
 /**
- * True when secrets (Google tokens, camera URLs) end up effectively in plain text.
+ * Warn about camera URLs and legacy secrets independently of the Google vault.
  * On Linux without a keyring (gnome-keyring / KWallet), safeStorage falls back to
  * the 'basic_text' backend; the user chose to allow that with a warning in Settings.
  */
 export function secretsStoredAsPlainText(): boolean {
   if (process.platform !== 'linux') return false
   try {
-    return !safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend() === 'basic_text'
+    return !safeStorage.isEncryptionAvailable() || ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())
   } catch {
     return true
   }

@@ -41,7 +41,7 @@ export type IpcContract = {
   'recipes:cooking': { req: { active: boolean }; res: void }
   'app:getInfo': {
     req: void
-    /** plaintextSecrets: Linux without a keyring — secrets are stored unencrypted. */
+    /** plaintextSecrets: System storage warning, independent of the Google encryption key. */
     res: { version: string; platform: string; zone: string; plaintextSecrets: boolean }
   }
   'app:installUpdate': { req: void; res: void }
@@ -74,6 +74,7 @@ export type IpcContract = {
   'google:getStatus': {
     req: void
     res: {
+      storage: 'key' | 'system' | 'unavailable'
       configured: boolean
       web: boolean
       /** Why the user must re-enter credentials (e.g. a secret could not be decrypted). */
