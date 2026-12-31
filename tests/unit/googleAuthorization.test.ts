@@ -274,7 +274,8 @@ function legacyDatabase() {
   rmSync(path)
   const old = new Database(path)
   const parts = readFileSync(new URL('../../src/main/db/migrations.ts', import.meta.url), 'utf8').split(String.fromCharCode(96))
-  old.exec(parts[1] + parts[3] + parts[5])
+  // Match runMigrations: commit each historical schema once, not each DDL statement.
+  for (const i of [1,3,5]) old.transaction(() => old.exec(parts[i]))()
   old.pragma('user_version = 3')
   return old
 }

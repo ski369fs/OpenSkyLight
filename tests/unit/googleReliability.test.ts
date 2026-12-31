@@ -334,7 +334,7 @@ it('preserves schema 5 blocked operations, ambiguous dirty records and old queue
   const file = join(dir, 'old.db')
   const old = new Database(file)
   const parts = readFileSync(new URL('../../src/main/db/migrations.ts', import.meta.url), 'utf8').split(String.fromCharCode(96))
-  for (const i of [1,3,5,7,9]) old.exec(parts[i])
+  for (const i of [1,3,5,7,9]) old.transaction(() => old.exec(parts[i]))()
   old.pragma('user_version=5')
   old.exec(`
     INSERT INTO google_accounts(id,email,is_primary) VALUES('a','fixture@example.invalid',1);
@@ -634,7 +634,7 @@ it('upgrades schema 6 without guessing a split relationship or replaying an ambi
   const file = join(dir, 'schema6.db')
   const old = new Database(file)
   const parts = readFileSync(new URL('../../src/main/db/migrations.ts', import.meta.url), 'utf8').split(String.fromCharCode(96))
-  for (const i of [1,3,5,7,9,11]) old.exec(parts[i])
+  for (const i of [1,3,5,7,9,11]) old.transaction(() => old.exec(parts[i]))()
   old.pragma('user_version=6')
   old.exec(`INSERT INTO sync_outbox(id,entity_id,op,payload,state,created_at)
     VALUES('split','x','create','{"rrule":"FREQ=DAILY"}','pending','x'),('normal','y','create','{}','pending','x')`)
